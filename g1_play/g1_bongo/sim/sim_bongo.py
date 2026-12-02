@@ -78,6 +78,9 @@ class Contactos:
         self.activos, self.resumen = set(), {}
         self.f6 = np.zeros(6)
         self.mano = {m.body("left_rubber_hand").id: 0, m.body("right_rubber_hand").id: 1}
+        # parches del bongo: geom -> sitio de su centro, para decir donde cae cada golpe
+        self.parche = {m.geom(f"parche_{t}").id: m.site(f"centro_parche_{t}").id for t in ("grande", "pequeno")
+                       if mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, f"parche_{t}") >= 0}
 
     def nombre(self, g):
         b = self.m.geom_bodyid[g]
@@ -85,7 +88,7 @@ class Contactos:
 
     def revisar(self, d):
         """Devuelve la fuerza normal total sobre cada mano (izq, der) en N."""
-        ahora, f_manos = {}, np.zeros(2)
+        ahora, f_manos, punto = {}, np.zeros(2), {}
         for i in range(d.ncon):
             c = d.contact[i]
             if not ((self.m.geom_contype[c.geom1] | self.m.geom_contype[c.geom2]) & GRUPO_BRAZOS):
@@ -93,6 +96,11 @@ class Contactos:
             mujoco.mj_contactForce(self.m, d, i, self.f6)
             par = tuple(sorted((self.nombre(c.geom1), self.nombre(c.geom2))))
             ahora[par] = ahora.get(par, 0.0) + self.f6[0]
+            sitio = self.parche.get(c.geom1, self.parche.get(c.geom2))
+            if sitio is not None:                      # en el marco del parche: x hacia el robot si esta inclinado
+                rel = d.site_xmat[sitio].reshape(3, 3).T @ (c.pos - d.site_xpos[sitio])
+                s, f0 = punto.get(par, (np.zeros(2), 0.0))
+                punto[par] = (s + self.f6[0] * rel[:2], f0 + self.f6[0])
             for g in (c.geom1, c.geom2):
                 lado = self.mano.get(self.m.geom_bodyid[g])
                 if lado is not None:
@@ -101,7 +109,11 @@ class Contactos:
             n, fmax = self.resumen.get(par, (0, 0.0))
             self.resumen[par] = (n + (par not in self.activos), max(fmax, f))
             if par not in self.activos:
-                print(f"{d.time:8.3f} s  contacto: {par[0]} - {par[1]} ({f:.1f} N)", flush=True)
+                donde = ""
+                if par in punto and punto[par][1] > 0:
+                    xy = punto[par][0] / punto[par][1] * 1000
+                    donde = f", a {np.hypot(*xy):.0f} mm del centro del parche ({xy[0]:+.0f}, {xy[1]:+.0f})"
+                print(f"{d.time:8.3f} s  contacto: {par[0]} - {par[1]} ({f:.1f} N{donde})", flush=True)
         self.activos = set(ahora)
         return f_manos
 

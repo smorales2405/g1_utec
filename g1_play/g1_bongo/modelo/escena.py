@@ -4,6 +4,7 @@
     m = escena.cargar(distancia=0.30, inclinacion=20)      # MjModel; lo que no se da, como en bongo_stand.xml
     d = mujoco.MjData(m); mujoco.mj_forward(m, d)
     escena.parches(m, d)    # {"grande": (centro, normal), "pequeno": ...} en el mundo
+    escena.colocar(m, distancia=0.5, inclinacion=30)   # mover el stand en un modelo ya cargado (barridos)
 
   distancia    x del eje del tubo del stand (el de la rotula), m. El robot esta en x = 0 mirando a +x.
   lateral      y del eje del tubo, m (0 = centrado con el robot).
@@ -61,6 +62,16 @@ def cargar(distancia=None, lateral=None, altura=0.0, inclinacion=0.0, escena=ESC
     mujoco.mju_axisAngle2Quat(q, np.array([0.0, 1.0, 0.0]), np.radians(inclinacion))
     s.body("bongo_link3").quat = q
     return s.compile()
+
+
+def colocar(m, distancia=None, lateral=None, altura=0.0, inclinacion=0.0):
+    """Mueve el stand en un MjModel ya cargado, sin recompilar (para barridos): el stand no tiene juntas y sus
+    cuerpos son estaticos, asi que basta cambiar body_pos y body_quat. Despues hace falta mj_kinematics o mj_forward."""
+    distancia = DISTANCIA if distancia is None else distancia
+    lateral = LATERAL if lateral is None else lateral
+    m.body("bongo_base").pos[:] = [distancia, lateral, 0.0]
+    m.body("bongo_link2").pos[:] = [0.0, 0.0, Z_EJE0 + altura]
+    mujoco.mju_axisAngle2Quat(m.body("bongo_link3").quat, np.array([0.0, 1.0, 0.0]), np.radians(inclinacion))
 
 
 def parches(m, d):

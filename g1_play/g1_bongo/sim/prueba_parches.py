@@ -12,6 +12,15 @@ sim_bongo.py escribe cada contacto: aqui tienen que salir right_rubber_hand - pa
 parche_pequeno. Es un punto de partida para buscar la distancia y la inclinacion buenas, no el control del bongo.
 
     python3 sim/prueba_parches.py [--golpes 4] [--distancia 0.30] [--lateral 0] [--altura 0] [--inclinacion 0]
+
+Con --posturas analisis/resultados/colocacion.json usa en cambio las posturas de analisis/colocacion.py para esa
+distancia e inclinacion (tienen que estar en su rejilla, con la altura y el lateral en 0): golpes con las puntas de
+los 4 dedos, cada mano alternando el centro y la parte baja del parche (der centro, izq centro, der borde, izq
+borde, ...), cada golpe desde la alzada del analisis (6 cm por encima del parche a lo largo de su normal): bajar en
+BAJAR s, quieto QUIETO s y subir en SUBIR s. Para que llegue, la consigna del golpe pasa un poco del parche (PASAR,
+de la alzada al contacto): con kp 80, a 0.18 s el brazo se queda corto. De Regular a la espera (la alzada sobre el
+centro) y de vuelta, por dos puntos de paso (las manos delante del pecho y sobre la espera), para no pasar por
+debajo de los tambores.
 """
 import argparse, os, sys, time
 import numpy as np
@@ -30,6 +39,10 @@ ATRAS = 0.02                       # m: el centro de la mano, algo mas cerca del
 JUNTAS = [g1.MOTORES[i] for i in g1.ARM_SDK]
 ESPEJO = np.array([1, -1, -1, 1, -1, 1, -1])   # brazo izquierdo = espejo del derecho (roll y yaw cambian de signo)
 MANO = {"right": ("mano_der", "grande"), "left": ("mano_izq", "pequeno")}
+PASAR = 0.25             # con --posturas: la consigna del golpe pasa del contacto un 25 % del camino de la alzada
+BAJAR, QUIETO, SUBIR = 0.25, 0.10, 0.30    # s: duracion del golpe con --posturas
+PASO_PECHO = (0.12, 1.00)                   # m: 1er punto de paso de cada mano (x, z), delante del pecho
+PASO_ARRIBA = np.array([-0.10, 0.0, 0.12])  # m: 2o punto de paso, sobre la espera: de Regular a la espera, y vuelta
 
 
 def suave(a, b, s):
@@ -43,6 +56,7 @@ def main():
     ap.add_argument("--lateral", type=float)
     ap.add_argument("--altura", type=float, default=0.0)
     ap.add_argument("--inclinacion", type=float, default=0.0)
+    ap.add_argument("--posturas", help="colocacion.json de analisis/colocacion.py: golpes con las puntas de los dedos")
     a = ap.parse_args()
 
     m = escena.cargar(a.distancia, a.lateral, a.altura, a.inclinacion)
@@ -75,14 +89,60 @@ def main():
         return c + sobre * n + np.array([-ATRAS, 0.0, 0.0])
 
     q0 = g1.POSTURA_REGULAR[g1.ARM_SDK].copy()
-    arriba, e = ik(q0, "right", objetivo("right", ARRIBA))
     der = slice(JUNTAS.index("right_shoulder_pitch_joint"), JUNTAS.index("right_wrist_yaw_joint") + 1)
     izq = slice(JUNTAS.index("left_shoulder_pitch_joint"), JUNTAS.index("left_wrist_yaw_joint") + 1)
-    arriba[izq] = arriba[der] * ESPEJO
-    arriba, e2 = ik(arriba, "left", objetivo("left", ARRIBA))
-    golpe = {l: ik(arriba, l, objetivo(l, -BAJO))[0] for l in MANO}
     print(f"bongo: {escena.describir(m, d)}")
-    print(f"IK arriba: error {e * 1000:.1f} mm (der), {e2 * 1000:.1f} mm (izq)", flush=True)
+    golpes = []                       # (texto, postura de espera, postura arriba, consigna del golpe), 17 juntas
+    if a.posturas:
+        import json
+        datos = json.load(open(a.posturas))
+        dist = escena.DISTANCIA if a.distancia is None else a.distancia
+        fila = next((f for f in datos["filas"] if abs(f["distancia"] - dist) < 1e-6
+                     and abs(f["inclinacion"] - a.inclinacion) < 1e-6), None)
+        if fila is None or a.altura or (a.lateral or 0.0):
+            sys.exit(f"{a.posturas} no tiene la distancia {dist} con la inclinacion {a.inclinacion} (altura y lateral 0)")
+        if not fila["ok"]:
+            sys.exit(f"con distancia {dist} e inclinacion {a.inclinacion} no hay solucion: "
+                     + "; ".join(f"{k}: {v.get('motivo', 'ok')}" for k, v in fila["tareas"].items()) + "; ".join(fila["pares"]))
+        T = fila["tareas"]
+        espera = q0.copy()
+        espera[der], espera[izq] = T["der_centro"]["q_alzada"], T["izq_centro"]["q_alzada"]
+        # puntos de paso para ir de Regular a la espera sin pasar por debajo de los tambores: las manos suben
+        # delante del pecho y despues van por encima de su espera
+        pecho, paso = q0.copy(), espera.copy()
+        for lado in ("right", "left"):            # el brazo izquierdo, desde el espejo del derecho
+            if lado == "left":
+                pecho[izq] = pecho[der] * ESPEJO
+            d.qpos[qadr] = espera
+            mujoco.mj_kinematics(m, d)
+            sobre = d.site(MANO[lado][0]).xpos.copy()
+            pecho, _ = ik(pecho, lado, np.array([PASO_PECHO[0], sobre[1], PASO_PECHO[1]]))
+            paso, _ = ik(paso, lado, sobre + PASO_ARRIBA)
+        for k in range(a.golpes):
+            mano, punto = ("der", "izq")[k % 2], ("centro", "borde")[(k // 2) % 2]
+            sl = der if mano == "der" else izq
+            arriba, golpe = espera.copy(), espera.copy()
+            qa, qc = np.array(T[f"{mano}_{punto}"]["q_alzada"]), np.array(T[f"{mano}_{punto}"]["q"])
+            arriba[sl], golpe[sl] = qa, qc + PASAR * (qc - qa)
+            R = m.geom(f"parche_{'grande' if mano == 'der' else 'pequeno'}").size[0]
+            esperado = "(0, 0)" if punto == "centro" else f"(+{(R - datos['parametros']['BORDE']) * 1000:.0f}, 0)"
+            golpes.append((f"mano {'derecha' if mano == 'der' else 'izquierda'} -> parche "
+                           f"{'grande' if mano == 'der' else 'pequeno'}, {punto}: las puntas en {esperado} mm",
+                           espera, arriba, golpe))
+        print(f"posturas de {os.path.basename(a.posturas)}: distancia {dist}, inclinacion {a.inclinacion:+.0f}", flush=True)
+    else:
+        arriba, e = ik(q0, "right", objetivo("right", ARRIBA))
+        arriba[izq] = arriba[der] * ESPEJO
+        arriba, e2 = ik(arriba, "left", objetivo("left", ARRIBA))
+        golpe = {l: ik(arriba, l, objetivo(l, -BAJO))[0] for l in MANO}
+        print(f"IK arriba: error {e * 1000:.1f} mm (der), {e2 * 1000:.1f} mm (izq)", flush=True)
+        for k in range(a.golpes):
+            lado = ("right", "left")[k % 2]
+            golpes.append((f"mano {'derecha' if lado == 'right' else 'izquierda'} -> parche {MANO[lado][1]}",
+                           arriba, arriba, golpe[lado]))
+    espera = golpes[0][1] if golpes else q0
+    if not a.posturas:
+        pecho = paso = None
 
     from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelPublisher
     from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_
@@ -122,14 +182,29 @@ def main():
     t_sig[0] = time.monotonic()
     for i in range(1001):
         enviar(q0, i / 1000)
-    tramo(q0, arriba, 2.0)
-    for k in range(a.golpes):
-        lado = ("right", "left")[k % 2]
-        print(f"golpe {k + 1}: mano {'derecha' if lado == 'right' else 'izquierda'} -> parche {MANO[lado][1]}",
-              flush=True)
-        tramo(arriba, golpe[lado], 0.18)
-        tramo(golpe[lado], arriba, 0.35)
-    tramo(arriba, q0, 2.0)
+    if paso is None:
+        tramo(q0, espera, 2.0)
+    else:
+        tramo(q0, pecho, 1.5)
+        tramo(pecho, paso, 1.0)
+        tramo(paso, espera, 1.0)
+    for k, (texto, esp, arr, gol) in enumerate(golpes):
+        print(f"golpe {k + 1}: {texto}", flush=True)
+        if paso is None:
+            tramo(arr, gol, 0.18)
+            tramo(gol, arr, 0.35)
+            continue
+        tramo(esp, arr, 0.4)
+        tramo(arr, gol, BAJAR)
+        tramo(gol, gol, QUIETO)
+        tramo(gol, arr, SUBIR)
+        tramo(arr, esp, 0.4)
+    if paso is None:
+        tramo(espera, q0, 2.0)
+    else:
+        tramo(espera, paso, 1.0)
+        tramo(paso, pecho, 1.0)
+        tramo(pecho, q0, 1.5)
     for i in range(1001):
         enviar(q0, 1 - i / 1000)
     for _ in range(25):

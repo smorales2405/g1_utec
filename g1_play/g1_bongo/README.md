@@ -12,6 +12,10 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 >
 > **Objetivo:** buscar en simulación la distancia y la inclinación del bongo con las que las manos tocan bien los
 > parches, y colocar después el bongo real con esas medidas, estimando su posición con la cámara del robot.
+>
+> **Colocación recomendada (§4):** el stand a **0,56 m** (eje del tubo, desde el centro de la pelvis) y el bongo
+> inclinado **35° hacia el robot**, con la altura en el mínimo. Así las puntas de los 4 dedos de cada mano alternan
+> entre el centro del parche y su parte baja, casi en el borde. Vale con 0,40–0,68 m y 10°–55°.
 
 ## 1. Qué se simula
 
@@ -159,7 +163,90 @@ no influyen, porque el stand está fijo.
   hacia el robot.
 - Comparado con las fotos, en renders a 0°, −21° y 90°.
 
-## 4. Uso
+## 4. Dónde colocar el bongo
+
+**Pregunta:** con la altura del stand en el mínimo, ¿a qué distancia y con qué inclinación las **puntas de los 4
+dedos** (sin el pulgar) pueden alternar entre tocar el **centro** del parche y su **parte baja, casi al borde**?
+La mano derecha toca el parche grande y la izquierda el pequeño. «Casi al borde» se toma así: el centro de las 4
+puntas a 20 mm del borde del parche, del lado del robot, que es lo más bajo del parche cuando está inclinado hacia
+él.
+
+**Cómo** (`analisis/colocacion.py`, unos 17 min con 16 procesos): se prueban 36 distancias (0,10 a 0,80 m) por 23
+inclinaciones (−20° a 90°), con el bongo centrado. Una colocación vale si, con IK y la cintura fija en Regular,
+cada mano llega a sus dos puntos cumpliendo todo esto:
+- **Puntas:** cada punta de dedo es una esfera de 6,3 mm ajustada a la malla de la mano de goma. Las 4 tocan el
+  plano del parche (±3 mm) y su centro cae en el punto pedido (±5 mm), dentro del parche.
+- **Yema, no dorso:** la dirección al parche está a menos de 35° de la dirección de la punta de cada dedo.
+- **El resto de la mano en el aire:** el resto de los dedos, al menos 3 mm por encima del parche; **la palma y el
+  pulgar, al menos 20 mm**.
+- **Sin choques** con el bongo, el stand, el cuerpo ni el otro brazo. Se comprueban las posturas, y también el
+  camino de cada golpe (desde 6 cm por encima, a lo largo de la normal) y el de ir del centro al borde.
+- **Las dos manos a la vez,** en las 4 combinaciones de centro y borde.
+
+**Resultado** (`analisis/resultados/mapa.png`): la región en la que se puede es una banda diagonal. Cuanto más se
+inclina el bongo, más hay que alejarlo, porque al inclinarse los parches se acercan al robot.
+
+| Inclinación | Distancias que valen (eje del stand, m) |
+|---|---|
+| −20° / −10° / 0° | 0,18–0,38 / 0,28–0,46 / 0,34–0,52 |
+| 10° / 20° / 30° | 0,40–0,58 / 0,42–0,62 / 0,38–0,66 |
+| **35°** / 40° / 50° | **0,40–0,68** / 0,42–0,70 / 0,44–0,70 |
+| 55° | 0,46–0,66 |
+| 60°–65° | ninguna |
+| 70°–90° | islas pequeñas entre 0,52 y 0,68 |
+
+**Colocación recomendada:** la más alejada del borde de esa región, para que aguante mejor los errores al colocar
+el bongo real. Se cuenta 1 paso de distancia (2 cm) igual que 1 de inclinación (5°) y, a igualdad, se elige la de
+más margen en las juntas.
+
+> **Distancia 0,56 m, inclinación 35° hacia el robot, altura en el mínimo, bongo centrado.**
+> - **Distancia:** el eje del tubo del stand está a 0,56 m por delante del centro de la pelvis, es decir, a unos
+>   0,41 m de las puntas de los pies del robot.
+> - **Inclinación:** el tubo de la U y los parches inclinados 35°.
+> - **Altura:** 47 mm del soporte al eje de giro.
+> - **Dónde quedan los parches:** sus centros en x = 0,411 m y z = 0,938 m; el grande en y = −0,128 y el pequeño
+>   en y = +0,113.
+> - **Patas del trípode:** las dos delanteras en x = 0,41 m e y = ±0,26 m, lejos de los pies del robot; la
+>   tercera, detrás.
+
+Cuánto error de colocación aguanta:
+- **Distancia:** con 35° vale de 0,40 a 0,68 m.
+- **Inclinación:** a 0,56 m vale de 10° a 55°.
+- **Lateral:** ±6 cm, todo lo que se probó.
+- **Zona robusta:** se puede con ±4 cm y ±10° de error en una zona de 0,46 a 0,62 m y de 5° a 45°.
+
+**Postura de los brazos** en la recomendada:
+- 38° de margen hasta los límites de las juntas;
+- el par de gravedad, como mucho el 18 % del máximo de cada motor;
+- para ir del centro al borde, ninguna junta se mueve más de 20° (derecha) o 17° (izquierda).
+
+Imágenes en `analisis/resultados/posturas.png`.
+
+**Comprobado en el simulador dinámico** (2026-12-02):
+- `sim_bongo.py --distancia 0.56 --inclinacion 35` y `prueba_parches.py` con `--posturas`.
+- 8 golpes por `rt/arm_sdk`, alternando las manos y, en cada una, el centro y el borde.
+- Golpes de 0,25 s de bajada, 0,1 s abajo y 0,3 s de subida.
+
+| Golpe | Previsto (mm del centro) | En el simulador |
+|---|---|---|
+| centro, mano derecha y mano izquierda | 0 | 10–12 mm |
+| borde, parche grande (mano derecha) | 85 | 81 mm |
+| borde, parche pequeño (mano izquierda) | 68 | 64 mm |
+
+Solo hay contactos de cada mano con su parche, de 15–18 N, sin roces con los aros, el cuerpo ni el otro brazo.
+`sim_bongo.py` dice en cada contacto con un parche a cuántos mm de su centro cae.
+
+**Lo que no cubre:**
+- **El cuerpo:** el análisis es cinemático y con el cuerpo fijo; en Regular, el robot real se balancea un poco.
+- **La mano:** la de goma es rígida en el modelo.
+- **Los golpes rápidos:** con la ganancia del teleop (kp 80), golpes de 0,18 s se quedan cortos. El control del
+  bongo tendrá que tenerlo en cuenta.
+- **El camino desde Regular** hasta la postura de tocar hay que planearlo, porque en línea recta las manos pasan
+  por debajo de los tambores. `prueba_parches.py` lo hace con dos puntos de paso.
+- **Errores mayores:** si el bongo real queda fuera de la zona robusta, se repite el análisis con la colocación
+  medida.
+
+## 5. Uso
 
 Con el `python3` del sistema (mujoco 3.x, `unitree_sdk2py`):
 
@@ -170,6 +257,13 @@ python3 sim/prueba_parches.py            # en otra terminal: golpes alternando l
 
 python3 sim/sim_bongo.py --distancia 0.42 --inclinacion 30          # el bongo en otro sitio...
 python3 sim/prueba_parches.py --distancia 0.42 --inclinacion 30     # ...y la prueba, con los mismos valores
+
+# §4: en la colocacion recomendada, golpes con las puntas de los dedos (centro y borde) con las posturas del analisis
+python3 sim/sim_bongo.py --distancia 0.56 --inclinacion 35
+python3 sim/prueba_parches.py --distancia 0.56 --inclinacion 35 --golpes 8 --posturas analisis/resultados/colocacion.json
+
+python3 analisis/colocacion.py          # el analisis de §4 (~17 min) -> analisis/resultados/colocacion.json
+python3 analisis/colocacion.py --solo-resumen && python3 analisis/mapa.py   # resumen y mapa, sin repetirlo
 ```
 
 - `sim_bongo.py`:
@@ -180,7 +274,8 @@ python3 sim/prueba_parches.py --distancia 0.42 --inclinacion 30     # ...y la pr
   - **Escena y DDS:** `--escena`, `--dominio`, `--iface` y `--hz-estado`.
   - **Contactos:** escribe cada contacto nuevo de un brazo con su fuerza, con el nombre de la pieza del bongo
     (`parche_grande`, `tambor_pequeno`...), y al final un resumen.
-- `prueba_parches.py`: una IK de posición, sin colisiones, en el modelo de la escena.
+- `prueba_parches.py --posturas`: los golpes con las puntas de los dedos de §4, con las posturas del análisis.
+- `prueba_parches.py` sin `--posturas`: una IK de posición, sin colisiones, en el modelo de la escena.
   - Pone el centro de cada mano 12 cm por encima del centro de su parche y lo baja hasta el parche.
   - Golpes de 0,18 s, con la misma entrada y salida del peso que el teleop.
   - Hay que darle la misma posición del bongo que a `sim_bongo.py`.
@@ -209,7 +304,7 @@ python3 sim/prueba_parches.py --distancia 0.42 --inclinacion 30     # ...y la pr
 | a 0,42 m, 30° | x 0,294, z 0,950 m | solo los dos parches (144 y 93 N: el golpe va a lo largo de la normal) |
 | a 0,30 m, 30°, altura 0,05 | x 0,174, z 1,000 m | demasiado cerca: la IK cruza los brazos por el cuerpo |
 
-## 5. Qué hay aquí
+## 6. Qué hay aquí
 
 ```
 g1_bongo/
@@ -228,6 +323,10 @@ g1_bongo/
 │       ├── bongo_stand.urdf    (generado) el stand y el bongo, con las juntas de altura e inclinación
 │       ├── mallas/             (generado) OBJ en metros, uno por eslabón y material, y bongo.mtl
 │       └── texturas/           (generado) madera de los tambores y de la unión, cuero de los parches
+├── analisis/
+│   ├── colocacion.py           §4: distancia e inclinación del bongo con las que las puntas de los dedos llegan
+│   ├── mapa.py                 el mapa de resultados
+│   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png y posturas.png
 ├── sim/
 │   ├── sim_bongo.py            simulador: MuJoCo + rt/arm_sdk + rt/lowstate + contactos
 │   ├── prueba_parches.py       golpes en los dos parches (solo simulador)
@@ -236,10 +335,10 @@ g1_bongo/
     └── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
 ```
 
-## 6. Pendiente
+## 7. Pendiente
 
-1. **Distancia e inclinación del bongo:** buscarlas en simulación (§3, `escena.cargar`). Después, colocar el bongo
-   real con esas medidas y estimar su posición con la cámara del robot.
+1. **Colocar el bongo real** a 0,56 m y 35° (§4) y estimar su posición con la cámara del robot. Si queda fuera de
+   la zona robusta, repetir el análisis con la colocación medida.
 2. **Bongo:**
    - **Altura total de los tambores:** no se midió. La da el estiramiento del modelo hasta los 145 mm: 185 mm del
      parche a la parte baja del aro inferior, y en la foto se estiman unos 180. Si importa, medirla y ajustar
@@ -251,5 +350,8 @@ g1_bongo/
    que cambia entre los dos es la **distancia entre el eje de muñeca pitch y el de muñeca yaw**: 51 mm con la 5010
    y 46 mm con la 4010; o, del eje pitch a la cara donde se monta la mano, 92 mm frente a 87,5 mm. Se midió con
    calibre en el robot real y coincide con la 5010. El 5 de `rt/lowstate` es lo que publica el robot, no su muñeca.
-4. El código del bongo para el PC2, con las comprobaciones de `lanzar_teleop.py` antes de mover el robot:
-   `robot.conf` y MAC, `CheckMode`, FSM 501 y nadie publicando en `rt/arm_sdk`.
+4. **El código del bongo para el PC2:**
+   - con las comprobaciones de `lanzar_teleop.py` antes de mover el robot: `robot.conf` y MAC, `CheckMode`, FSM 501
+     y nadie publicando en `rt/arm_sdk`;
+   - con golpes que lleguen pese al retraso del PD (kp 80);
+   - con el camino desde Regular planeado (§4).
