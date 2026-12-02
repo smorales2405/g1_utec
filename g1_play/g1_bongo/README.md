@@ -116,12 +116,10 @@ g1_bongo/
 
 1. **El bongo:** irá como `modelo/bongo.xml`, incluido en `escena.xml`. Sus geometrías de colisión llevan
    `contype="1" conaffinity="11"`. Para medir los golpes contra su parche, `--log` ya guarda la fuerza de cada mano.
-2. **¿Muñeca 4010 o 5010?** `rt/lowstate` dice `mode_machine` 5 (muñecas 4010) y la app dice 15 (5010). En la
-   cinemática, lo único que cambia entre los dos modelos es la **distancia entre el eje de muñeca pitch y el de
-   muñeca yaw**: **51 mm con la 5010 y 46 mm con la 4010**. Se puede medir con un calibre, a lo largo del antebrazo,
-   entre los centros de las dos tapas de esos motores. Se puede comprobar con la distancia del eje pitch a la cara
-   donde se monta la mano: 92 mm con la 5010 y 87,5 mm con la 4010.
-   - El resto de la cadena es igual: codo → muñeca roll 100 mm y roll → pitch 38 mm.
-   - También cambia el par de esos dos motores (13,4 frente a 5 N·m), pero medirlo exige forzar la muñeca.
+2. ~~¿Muñeca 4010 o 5010?~~ **Resuelto el 2026-12-01: es la 5010**, así que el modelo del modo 15 es el
+   correcto. `rt/lowstate` dice `mode_machine` 5 (muñecas 4010) y la app dice 15 (5010). En la cinemática, lo único
+   que cambia entre los dos es la **distancia entre el eje de muñeca pitch y el de muñeca yaw**: 51 mm con la 5010
+   y 46 mm con la 4010; o, del eje pitch a la cara donde se monta la mano, 92 mm frente a 87,5 mm. Se midió con
+   calibre en el robot real y coincide con la 5010. El 5 de `rt/lowstate` es lo que publica el robot, no su muñeca.
 3. El código del bongo para el PC2, con las comprobaciones de `lanzar_teleop.py` antes de mover el robot:
    `robot.conf` y MAC, `CheckMode`, FSM 501 y nadie publicando en `rt/arm_sdk`.

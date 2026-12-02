@@ -54,6 +54,10 @@ its *Machine Type* (Unitree app: Device → Data → Robot → Machine Type = 15
 | 3-DOF waist, 3-DOF wrists | the `29dof` ones |
 | Wrist yaw link: flat oval cover as wide as its base block, disc around it ≈ 1.3× wider | **5010** wrist motors (modes 13–18); the 4010 wrist has a narrow dome on a flared lip, disc ≈ 1.6× wider |
 | Pelvis: square cover on the front, rounded panel and notch at the back | **`pelvis_ver0529.STL`** (modes 15, 16, 18) |
+| Wrist pitch axis to wrist yaw axis, measured with calipers (2026-12-01) | **5010** wrist: 51 mm (46 mm with the 4010); pitch axis to hand-mount face 92 mm (87.5 mm) |
+
+The robot's `rt/lowstate` reports `mode_machine` 5 (Unitree's table: 4010 wrists) on both lab G1s; the app and
+the caliper measurement say 15 with 5010 wrists, so this package keeps mode 15.
 
 Modes 15, 16 and 18 share kinematics and meshes; 16 locks the waist roll/pitch and
 18 has 100 N·m waist roll/pitch motors. With another `mode_machine`, take its file

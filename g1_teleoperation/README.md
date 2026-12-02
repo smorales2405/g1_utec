@@ -251,9 +251,10 @@ equilibrio al mover los brazos caminando), las gafas, la cámara, las manos real
 
 **Pendiente**, de menos a más:
 
-1. **`mode_machine`**: `rt/lowstate` dice **5** (en la tabla de Unitree, 29 DOF con muñecas 4010), y la app dijo 15
-   (muñecas 5010). El .152 también da 5. La IK usa el modelo del 15; entre los dos, la mano se desplaza 5 mm.
-   Aclarar cuál es.
+1. ~~**`mode_machine`**~~ **Resuelto el 2026-12-01: las muñecas son 5010**, así que el modelo del 15 que usa la IK es
+   el correcto. `rt/lowstate` dice **5** (en la tabla de Unitree, 29 DOF con muñecas 4010) en los dos G1, y la app
+   dijo 15 (muñecas 5010). Se midió con calibre la distancia entre los ejes de muñeca pitch y yaw (51 mm con la
+   5010, 46 con la 4010; `g1_play/g1_bongo/README.md` §5) y coincide con la 5010. El 5 es lo que publica el robot.
 2. **Qué hace la locomoción si `rt/arm_sdk` deja de llegar con el peso en 1** (por ejemplo `kill -9` del teleop):
    si mantiene la última consigna o devuelve los brazos. De eso depende cuánto importa un fallo del PC2.
 3. **La cintura**: `G1_29_ArmController` manda también la cintura, fija en su ángulo inicial y con kp 300, como hace
