@@ -1,0 +1,37 @@
+<!-- Escena del bongo: el G1 .152 (manos de goma) de pie en Regular con el cuerpo fijo, y el suelo.
+
+     El robot mira a +x; la pelvis esta en x = y = 0 a 0.764 m y las suelas en z = 0 (generar_modelo.py).
+     En la postura de Regular, el centro de cada mano de goma esta en x = 0.03, y = +/-0.25, z = 0.61 m.
+
+     Bongo: cuando este su modelo, va como bongo.xml en esta carpeta y se incluye abajo. Sus geometrias de colision,
+     con contype="1" conaffinity="11" (chocan con los dos brazos; ver generar_modelo.py). Si el bongo tiene juntas,
+     no hace falta tocar nada mas: el robot arranca en Regular por el ref de sus juntas, no por un keyframe. -->
+<mujoco model="g1_bongo">
+  <include file="g1_manos_goma.xml"/>
+
+  <option timestep="0.001" integrator="implicitfast"/>
+  <statistic center="0.25 0 0.75" extent="1.2"/>
+
+  <visual>
+    <global azimuth="210" elevation="-15" offwidth="1280" offheight="720"/>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <quality shadowsize="4096"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="suelo" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
+             markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="suelo" texture="suelo" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <light pos="1 -1 3" dir="-0.3 0.3 -1" directional="true" castshadow="true"/>
+    <geom name="suelo" type="plane" size="0 0 0.05" material="suelo" contype="1" conaffinity="11"/>
+    <camera name="frente" pos="2.0 0 0.9" xyaxes="0 1 0 -0.1 0 1"/>
+    <camera name="lado" pos="0.3 -2.0 0.9" xyaxes="1 0 0 0 0.1 1"/>
+    <camera name="arriba" pos="0.9 0 2.0" xyaxes="0 1 0 -0.8 0 0.6"/>
+    <!-- <include file="bongo.xml"/> -->
+  </worldbody>
+</mujoco>

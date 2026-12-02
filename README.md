@@ -8,8 +8,12 @@ Y la **teleoperación XR con Meta Quest 3** de brazos y manos por `arm_sdk`, con
 robot en su locomoción y caminando con el mando: [`g1_teleoperation/`](g1_teleoperation/README.md)
 (preparada y probada en simulación; sin probar en el robot).
 
+Y el G1 de las manos de goma **tocando un bongo** con los brazos por `arm_sdk`, en modo Regular: por ahora el
+entorno de simulación en MuJoCo, [`g1_play/g1_bongo/`](g1_play/g1_bongo/README.md).
+
 ```
 g1_teleoperation/                         teleoperación XR (Quest 3) con arm_sdk: PC, robot y simulación
+g1_play/g1_bongo/                         el G1 .152 (manos de goma) tocando un bongo por arm_sdk: simulación MuJoCo
 ros2_g1_ws/                               workspace ROS 2 (Humble)
 └── src/
     └── g1_edu_inspire_rh56e2_description/    URDF/xacro, meshes, launch y RViz del G1 con las manos
