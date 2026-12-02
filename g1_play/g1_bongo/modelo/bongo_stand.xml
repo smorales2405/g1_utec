@@ -1,0 +1,82 @@
+<!-- GENERADO por bongo/generar_bongo.py: no editar a mano. El stand con el bongo, para incluir en escena.xml.
+     Sin juntas: la altura (pos de bongo_link2) y la inclinacion (quat de bongo_link3) se fijan al cargar
+     (modelo/escena.py, con MjSpec). Aqui, altura 0 e inclinacion 0. Colisiones: contype 1, conaffinity 11
+     (chocan con los brazos del robot). Sitios: centro de cada parche, con z normal al parche. -->
+<mujoco model="bongo_stand">
+  <compiler angle="radian" />
+  <asset>
+    <material name="bongo_cromo" rgba="0.72 0.73 0.75 1" specular="0.9" shininess="0.9" reflectance="0.2" />
+    <material name="bongo_goma" rgba="0.05 0.05 0.05 1" specular="0.1" shininess="0.1" reflectance="0.0" />
+    <material name="bongo_negro" rgba="0.06 0.06 0.06 1" specular="0.35" shininess="0.4" reflectance="0.0" />
+    <material name="bongo_plastico" rgba="0.1 0.1 0.1 1" specular="0.3" shininess="0.3" reflectance="0.0" />
+    <texture name="bongo_madera" type="2d" file="bongo/texturas/madera.png" />
+    <material name="bongo_madera" rgba="1 1 1 1" specular="0.4" shininess="0.6" reflectance="0.0" texture="bongo_madera" />
+    <texture name="bongo_union" type="2d" file="bongo/texturas/madera_union.png" />
+    <material name="bongo_union" rgba="1 1 1 1" specular="0.4" shininess="0.6" reflectance="0.0" texture="bongo_union" />
+    <texture name="bongo_parche" type="2d" file="bongo/texturas/cuero.png" />
+    <material name="bongo_parche" rgba="1 1 1 1" specular="0.1" shininess="0.2" reflectance="0.0" texture="bongo_parche" />
+    <mesh name="bongo_stand_base_cromo" file="bongo/mallas/stand_base_cromo.obj" />
+    <mesh name="bongo_stand_base_goma" file="bongo/mallas/stand_base_goma.obj" />
+    <mesh name="bongo_stand_base_plastico" file="bongo/mallas/stand_base_plastico.obj" />
+    <mesh name="bongo_stand_link2_cromo" file="bongo/mallas/stand_link2_cromo.obj" />
+    <mesh name="bongo_stand_link3_cromo" file="bongo/mallas/stand_link3_cromo.obj" />
+    <mesh name="bongo_stand_link3_goma" file="bongo/mallas/stand_link3_goma.obj" />
+    <mesh name="bongo_bongo_cromo" file="bongo/mallas/bongo_cromo.obj" />
+    <mesh name="bongo_bongo_goma" file="bongo/mallas/bongo_goma.obj" />
+    <mesh name="bongo_bongo_madera" file="bongo/mallas/bongo_madera.obj" />
+    <mesh name="bongo_bongo_negro" file="bongo/mallas/bongo_negro.obj" />
+    <mesh name="bongo_bongo_parche" file="bongo/mallas/bongo_parche.obj" />
+    <mesh name="bongo_bongo_union" file="bongo/mallas/bongo_union.obj" />
+  </asset>
+  <default>
+    <default class="bongo_visual">
+      <geom type="mesh" contype="0" conaffinity="0" group="2" density="0" />
+    </default>
+    <default class="bongo_colision">
+      <geom contype="1" conaffinity="11" group="3" rgba="0.9 0.5 0.1 0.35" density="0" />
+    </default>
+  </default>
+  <worldbody>
+    <body name="bongo_base" pos="0.3 0 0" quat="0 0 0 1">
+      <inertial pos="-0.07649 0.00001 0.31727" mass="3.0" diaginertia="0.181344 0.161252 0.141959" />
+      <geom class="bongo_visual" mesh="bongo_stand_base_cromo" material="bongo_cromo" />
+      <geom class="bongo_visual" mesh="bongo_stand_base_goma" material="bongo_goma" />
+      <geom class="bongo_visual" mesh="bongo_stand_base_plastico" material="bongo_plastico" />
+      <geom class="bongo_colision" name="stand_tubo" type="cylinder" pos="0 0 0.35471" quat="1 0 0 0" size="0.0159 0.25871" />
+      <geom class="bongo_colision" name="stand_abrazadera" type="cylinder" pos="0 0 0.6086" quat="1 0 0 0" size="0.0235 0.0254" />
+      <body name="bongo_link2" pos="0 0 0.681" quat="1 0 0 0">
+        <inertial pos="-0 -0.00946 -0.22647" mass="0.6" diaginertia="0.012478 0.012414 0.000252" />
+        <geom class="bongo_visual" mesh="bongo_stand_link2_cromo" material="bongo_cromo" />
+        <geom class="bongo_colision" name="stand_tubo_interior" type="cylinder" pos="0 0 -0.2524" quat="1 0 0 0" size="0.0127 0.22225" />
+        <geom class="bongo_colision" name="stand_rotula" type="sphere" pos="0 0 0" quat="1 0 0 0" size="0.022" />
+        <body name="bongo_link3" pos="0 0 0" quat="1 0 0 0">
+          <inertial pos="-0.04118 0.00127 0.10996" mass="0.45" diaginertia="0.002615 0.003158 0.000622" />
+          <geom class="bongo_visual" mesh="bongo_stand_link3_cromo" material="bongo_cromo" />
+          <geom class="bongo_visual" mesh="bongo_stand_link3_goma" material="bongo_goma" />
+          <geom class="bongo_colision" name="stand_acople" type="cylinder" pos="-0.035 0.00126 0.00041" quat="1 0 0 0" size="0.01633 0.01696" />
+          <geom class="bongo_colision" name="stand_tubo_u" type="cylinder" pos="-0.035 0.00126 0.08219" quat="1 0 0 0" size="0.00953 0.06481" />
+          <geom class="bongo_colision" name="stand_u_base" type="box" pos="-0.035 0.00126 0.149" quat="1 0 0 0" size="0.0345 0.015 0.002" />
+          <geom class="bongo_colision" name="stand_u_brazo_perno" type="box" pos="-0.0675 0.00126 0.194" quat="1 0 0 0" size="0.002 0.015 0.047" />
+          <geom class="bongo_colision" name="stand_u_brazo" type="box" pos="-0.0025 0.00126 0.194" quat="1 0 0 0" size="0.002 0.015 0.047" />
+          <geom class="bongo_colision" name="stand_perno" type="cylinder" pos="-0.075 0.00126 0.188" quat="0.707107 0 0.707107 0" size="0.005 0.0285" />
+          <body name="bongo" pos="-0.0255 0.00126 0.151" quat="1 0 0 0">
+            <inertial pos="0.00002 0.01492 0.03427" mass="3.0" diaginertia="0.06561 0.026197 0.067282" />
+            <geom class="bongo_visual" mesh="bongo_bongo_cromo" material="bongo_cromo" />
+            <geom class="bongo_visual" mesh="bongo_bongo_goma" material="bongo_goma" />
+            <geom class="bongo_visual" mesh="bongo_bongo_madera" material="bongo_madera" />
+            <geom class="bongo_visual" mesh="bongo_bongo_negro" material="bongo_negro" />
+            <geom class="bongo_visual" mesh="bongo_bongo_parche" material="bongo_parche" />
+            <geom class="bongo_visual" mesh="bongo_bongo_union" material="bongo_union" />
+            <geom class="bongo_colision" name="union_bongo" type="box" pos="0 -0.00014 0.03175" quat="1 0 0 0" size="0.021 0.03334 0.03175" />
+            <geom class="bongo_colision" name="parche_grande" type="cylinder" pos="0 0.12723 0.14" quat="1 0 0 0" size="0.10489 0.005" />
+            <geom class="bongo_colision" name="tambor_grande" type="cylinder" pos="0 0.12723 0.04695" quat="1 0 0 0" size="0.11767 0.08555" />
+            <geom class="bongo_colision" name="parche_pequeno" type="cylinder" pos="0 -0.11422 0.14" quat="1 0 0 0" size="0.08809 0.005" />
+            <geom class="bongo_colision" name="tambor_pequeno" type="cylinder" pos="0 -0.11422 0.0457" quat="1 0 0 0" size="0.09957 0.0843" />
+            <site name="centro_parche_grande" pos="0 0.12723 0.145" size="0.012" rgba="0 0.8 0 0.7" group="4" />
+            <site name="centro_parche_pequeno" pos="0 -0.11422 0.145" size="0.012" rgba="0 0.8 0 0.7" group="4" />
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

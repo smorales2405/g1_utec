@@ -1,0 +1,46 @@
+# Generado por g1_play/g1_bongo/modelo/bongo/generar_bongo.py (metros)
+newmtl bongo_cromo
+Kd 0.72 0.73 0.75
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+newmtl bongo_goma
+Kd 0.05 0.05 0.05
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+newmtl bongo_negro
+Kd 0.06 0.06 0.06
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+newmtl bongo_plastico
+Kd 0.1 0.1 0.1
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+newmtl bongo_madera
+Kd 0.55 0.1 0.08
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+map_Kd ../texturas/madera.png
+newmtl bongo_union
+Kd 0.3 0.06 0.05
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+map_Kd ../texturas/madera_union.png
+newmtl bongo_parche
+Kd 0.8 0.7 0.53
+Ka 0 0 0
+Ks 0.3 0.3 0.3
+Ns 50
+d 1
+map_Kd ../texturas/cuero.png

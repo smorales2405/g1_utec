@@ -11,6 +11,9 @@ Publica a 500 Hz con CRC, como en el robot. El par de gravedad sale del mismo mo
 de Pinocchio). Al final: error de seguimiento maximo por fase y altura de las manos.
 
     python3 sim/prueba_arm_sdk.py [--golpes 6]          (con sim/sim_bongo.py en marcha)
+
+Con el bongo a la distancia por defecto (0.30 m), la postura de "listo" y los golpes dan en los tambores por debajo:
+para golpes al aire, sim_bongo.py --distancia 1.5. Para golpear los parches, prueba_parches.py.
 """
 import argparse, os, sys, threading, time
 import numpy as np

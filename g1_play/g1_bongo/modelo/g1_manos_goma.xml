@@ -1,42 +1,42 @@
 <!-- GENERADO por generar_modelo.py: no editar a mano. G1 EDU-U6 (modo 15) con las manos de goma,
      cuerpo fijo en la postura de Regular medida en el G1 .152 (postura_regular_152.json). -->
 <mujoco model="g1_manos_goma">
-  <compiler angle="radian" meshdir="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/" autolimits="true" />
+  <compiler angle="radian" autolimits="true" />
   <asset>
-    <mesh name="pelvis_ver0529" file="pelvis_ver0529.STL" />
-    <mesh name="left_hip_pitch_link" file="left_hip_pitch_link.STL" />
-    <mesh name="left_hip_roll_link" file="left_hip_roll_link.STL" />
-    <mesh name="left_hip_yaw_link" file="left_hip_yaw_link.STL" />
-    <mesh name="left_knee_link" file="left_knee_link.STL" />
-    <mesh name="left_ankle_pitch_link" file="left_ankle_pitch_link.STL" />
-    <mesh name="left_ankle_roll_link" file="left_ankle_roll_link.STL" />
-    <mesh name="right_hip_pitch_link" file="right_hip_pitch_link.STL" />
-    <mesh name="right_hip_roll_link" file="right_hip_roll_link.STL" />
-    <mesh name="right_hip_yaw_link" file="right_hip_yaw_link.STL" />
-    <mesh name="right_knee_link" file="right_knee_link.STL" />
-    <mesh name="right_ankle_pitch_link" file="right_ankle_pitch_link.STL" />
-    <mesh name="right_ankle_roll_link" file="right_ankle_roll_link.STL" />
-    <mesh name="waist_yaw_link_rev_1_0" file="waist_yaw_link_rev_1_0.STL" />
-    <mesh name="waist_roll_link_rev_1_0" file="waist_roll_link_rev_1_0.STL" />
-    <mesh name="torso_link_rev_1_0" file="torso_link_rev_1_0.STL" />
-    <mesh name="logo_link" file="logo_link.STL" />
-    <mesh name="head_link" file="head_link.STL" />
-    <mesh name="left_shoulder_pitch_link" file="left_shoulder_pitch_link.STL" />
-    <mesh name="left_shoulder_roll_link" file="left_shoulder_roll_link.STL" />
-    <mesh name="left_shoulder_yaw_link" file="left_shoulder_yaw_link.STL" />
-    <mesh name="left_elbow_link" file="left_elbow_link.STL" />
-    <mesh name="left_wrist_roll_link_5010" file="left_wrist_roll_link_5010.STL" />
-    <mesh name="left_wrist_pitch_link_5010" file="left_wrist_pitch_link_5010.STL" />
-    <mesh name="left_wrist_yaw_link_5010" file="left_wrist_yaw_link_5010.STL" />
-    <mesh name="right_shoulder_pitch_link" file="right_shoulder_pitch_link.STL" />
-    <mesh name="right_shoulder_roll_link" file="right_shoulder_roll_link.STL" />
-    <mesh name="right_shoulder_yaw_link" file="right_shoulder_yaw_link.STL" />
-    <mesh name="right_elbow_link" file="right_elbow_link.STL" />
-    <mesh name="right_wrist_roll_link_5010" file="right_wrist_roll_link_5010.STL" />
-    <mesh name="right_wrist_pitch_link_5010" file="right_wrist_pitch_link_5010.STL" />
-    <mesh name="right_wrist_yaw_link_5010" file="right_wrist_yaw_link_5010.STL" />
-    <mesh name="left_rubber_hand" file="left_rubber_hand.STL" />
-    <mesh name="right_rubber_hand" file="right_rubber_hand.STL" />
+    <mesh name="pelvis_ver0529" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/pelvis_ver0529.STL" />
+    <mesh name="left_hip_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_hip_pitch_link.STL" />
+    <mesh name="left_hip_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_hip_roll_link.STL" />
+    <mesh name="left_hip_yaw_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_hip_yaw_link.STL" />
+    <mesh name="left_knee_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_knee_link.STL" />
+    <mesh name="left_ankle_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_ankle_pitch_link.STL" />
+    <mesh name="left_ankle_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_ankle_roll_link.STL" />
+    <mesh name="right_hip_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_hip_pitch_link.STL" />
+    <mesh name="right_hip_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_hip_roll_link.STL" />
+    <mesh name="right_hip_yaw_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_hip_yaw_link.STL" />
+    <mesh name="right_knee_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_knee_link.STL" />
+    <mesh name="right_ankle_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_ankle_pitch_link.STL" />
+    <mesh name="right_ankle_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_ankle_roll_link.STL" />
+    <mesh name="waist_yaw_link_rev_1_0" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/waist_yaw_link_rev_1_0.STL" />
+    <mesh name="waist_roll_link_rev_1_0" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/waist_roll_link_rev_1_0.STL" />
+    <mesh name="torso_link_rev_1_0" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/torso_link_rev_1_0.STL" />
+    <mesh name="logo_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/logo_link.STL" />
+    <mesh name="head_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/head_link.STL" />
+    <mesh name="left_shoulder_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_shoulder_pitch_link.STL" />
+    <mesh name="left_shoulder_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_shoulder_roll_link.STL" />
+    <mesh name="left_shoulder_yaw_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_shoulder_yaw_link.STL" />
+    <mesh name="left_elbow_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_elbow_link.STL" />
+    <mesh name="left_wrist_roll_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_wrist_roll_link_5010.STL" />
+    <mesh name="left_wrist_pitch_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_wrist_pitch_link_5010.STL" />
+    <mesh name="left_wrist_yaw_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_wrist_yaw_link_5010.STL" />
+    <mesh name="right_shoulder_pitch_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_shoulder_pitch_link.STL" />
+    <mesh name="right_shoulder_roll_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_shoulder_roll_link.STL" />
+    <mesh name="right_shoulder_yaw_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_shoulder_yaw_link.STL" />
+    <mesh name="right_elbow_link" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_elbow_link.STL" />
+    <mesh name="right_wrist_roll_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_wrist_roll_link_5010.STL" />
+    <mesh name="right_wrist_pitch_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_wrist_pitch_link_5010.STL" />
+    <mesh name="right_wrist_yaw_link_5010" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_wrist_yaw_link_5010.STL" />
+    <mesh name="left_rubber_hand" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/left_rubber_hand.STL" />
+    <mesh name="right_rubber_hand" file="../../../ros2_g1_ws/src/g1_edu_inspire_rh56e2_description/meshes/g1/right_rubber_hand.STL" />
   </asset>
   <worldbody>
     <body name="pelvis" pos="0 0 0.76419" quat="0.99977 0.00288934 0.0212683 -6.14656e-05">

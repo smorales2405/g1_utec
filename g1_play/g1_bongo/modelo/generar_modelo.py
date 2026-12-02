@@ -18,6 +18,7 @@ con el propio MuJoCo. Despues:
     Cada brazo (del hombro yaw a la mano) choca con el entorno, con el cuerpo y con el otro brazo. El cuerpo no
     choca con el entorno ni consigo mismo. Lo que se añada al entorno: contype="1" conaffinity="11".
   - Geometria visual en el grupo 2 y la de colision en el 3 (oculta; tecla 3 en el visor).
+  - Mallas con su ruta relativa a esta carpeta, sin meshdir: el meshdir de MuJoCo valdria tambien para el bongo.
   - Sitios mano_izq / mano_der en el centro de masas de cada mano de goma.
 """
 import os, re, sys, tempfile
@@ -89,7 +90,10 @@ def construir(raiz, pelvis_z):
     postura = dict(zip(g1.MOTORES, g1.POSTURA_REGULAR))
     raiz.set("model", "g1_manos_goma")
     comp = raiz.find("compiler")
-    comp.set("meshdir", os.path.relpath(MALLAS, AQUI) + "/")
+    # sin meshdir (en MuJoCo vale para todos los archivos incluidos, tambien el del bongo): cada malla con su ruta
+    comp.attrib.pop("meshdir", None)
+    for malla in raiz.iter("mesh"):
+        malla.set("file", os.path.relpath(os.path.join(MALLAS, os.path.basename(malla.get("file"))), AQUI))
     comp.set("autolimits", "true")
 
     padres = {h: p for p in raiz.iter() for h in p}

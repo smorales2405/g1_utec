@@ -18,10 +18,15 @@ postura medida. Con rt/arm_sdk, en cada motor de 12..28 y con w = motor_cmd[29].
 y el par se recorta al limite del motor (el del URDF). Es lo que se sabe de arm_sdk; como mezcla de verdad la
 locomocion no se sabe. Si rt/arm_sdk deja de llegar, se mantiene el ultimo mensaje (el robot real: sin probar).
 
-Con contactos: los brazos chocan con el suelo, el bongo (cuando este), el cuerpo y el otro brazo. Cada contacto
-nuevo de un brazo se escribe en la terminal con su fuerza normal, y al final hay un resumen.
+El bongo en su stand, delante del robot (modelo/escena.py): --distancia (x del eje del stand), --lateral, --altura
+(junta del stand, 0 a 0.30 m) e --inclinacion (grados, positivo hacia el robot, de -21 a 90).
+
+Con contactos: los brazos chocan con el suelo, el bongo, el cuerpo y el otro brazo. Cada contacto nuevo de un brazo
+se escribe en la terminal con su fuerza normal (los del bongo, por pieza: parche_grande, tambor_pequeno, ...), y al
+final hay un resumen.
 
     python3 sim/sim_bongo.py [--sin-visor] [--segundos N] [--log sim.csv] [--escena modelo/escena.xml]
+                             [--distancia 0.30] [--lateral 0] [--altura 0] [--inclinacion 0]
                              [--dominio 1] [--iface lo] [--hz-estado 500]
 
 Usa el python3 del sistema (mujoco 3.x + unitree_sdk2py). Se termina con Ctrl-C, cerrando el visor o con SIGTERM.
@@ -33,7 +38,9 @@ import mujoco
 AQUI = os.path.dirname(os.path.abspath(__file__))
 BONGO = os.path.dirname(AQUI)
 sys.path.insert(0, BONGO)
+sys.path.insert(0, os.path.join(BONGO, "modelo"))
 import g1  # noqa: E402
+import escena  # noqa: E402
 
 ESCENA = os.path.join(BONGO, "modelo", "escena.xml")
 JUNTAS = [g1.MOTORES[i] for i in g1.ARM_SDK]          # las 17 que se mueven, en el orden de rt/arm_sdk
@@ -74,7 +81,7 @@ class Contactos:
 
     def nombre(self, g):
         b = self.m.geom_bodyid[g]
-        return self.m.body(b).name if b else (self.m.geom(g).name or "world")
+        return self.m.geom(g).name or (self.m.body(b).name if b else "world")   # el bongo: parche_grande, ...
 
     def revisar(self, d):
         """Devuelve la fuerza normal total sobre cada mano (izq, der) en N."""
@@ -102,6 +109,13 @@ class Contactos:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--escena", default=ESCENA, help="MJCF de la escena (por defecto modelo/escena.xml)")
+    ap.add_argument("--distancia", type=float, help=f"x del eje del stand del bongo, m (por defecto {escena.DISTANCIA})")
+    ap.add_argument("--lateral", type=float, help=f"y del eje del stand, m (por defecto {escena.LATERAL})")
+    ap.add_argument("--altura", type=float, default=0.0,
+                    help=f"junta de altura del stand, m, de {escena.LIMITE_ALTURA[0]} a {escena.LIMITE_ALTURA[1]}")
+    ap.add_argument("--inclinacion", type=float, default=0.0,
+                    help="inclinacion del bongo, grados: positivo hacia el robot, de "
+                         f"{escena.LIMITE_INCLINACION[0]:.0f} a {escena.LIMITE_INCLINACION[1]:.0f}")
     ap.add_argument("--sin-visor", action="store_true", help="sin la ventana de MuJoCo")
     ap.add_argument("--segundos", type=float, default=0, help="terminar tras N s simulados (0 = hasta Ctrl-C)")
     ap.add_argument("--log", help="CSV a 100 Hz: peso, q, q_des y par de los 17 motores, fuerza y posicion de manos")
@@ -114,7 +128,7 @@ def main():
     from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
     from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowState_
 
-    m = mujoco.MjModel.from_xml_path(a.escena)
+    m = escena.cargar(a.distancia, a.lateral, a.altura, a.inclinacion, escena=a.escena)
     d = mujoco.MjData(m)                                # qpos0 = postura de Regular (ref de las juntas)
     qadr = np.array([m.joint(n).qposadr[0] for n in JUNTAS])
     vadr = np.array([m.joint(n).dofadr[0] for n in JUNTAS])
@@ -154,9 +168,11 @@ def main():
         visor = viewer.launch_passive(m, d)
         visor.cam.lookat[:] = (0.25, 0, 0.75)
         visor.cam.distance, visor.cam.azimuth, visor.cam.elevation = 2.2, 200, -15
-    print(f"sim G1 bongo: {m.nu} motores (cintura y brazos), {m.body_subtreemass[0]:.2f} kg, cuerpo fijo en Regular. "
+    print(f"sim G1 bongo: {m.nu} motores (cintura y brazos), {m.body_subtreemass[m.body('pelvis').id]:.2f} kg, cuerpo fijo en Regular. "
           f"DDS dominio {a.dominio} en {a.iface}: rt/arm_sdk -> cintura y brazos; rt/lowstate a "
           f"{1.0 / (cada_estado * m.opt.timestep):.0f} Hz", flush=True)
+    print(f"bongo: stand en x = {m.body('bongo_base').pos[0]:.3f}, y = {m.body('bongo_base').pos[1]:+.3f} m, altura "
+          f"{a.altura:.3f} m, inclinacion {a.inclinacion:+.0f} grados; {escena.describir(m, d)}", flush=True)
 
     def terminar(*_):
         raise KeyboardInterrupt
