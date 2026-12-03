@@ -319,12 +319,13 @@ def tarea(clave, punto, previas):
     return dict(ok=False, motivo=motivo, q=None)
 
 
-def evaluar(dist, inclinacion, lateral=0.0, previas=None):
+def evaluar(dist, inclinacion, lateral=0.0, previas=None, altura=0.0, giro=0.0):
     """Las 4 tareas y las 4 combinaciones de las dos manos en una colocacion. previas: {(mano, punto): [q, ...]}
     con soluciones de colocaciones vecinas, como semillas (se le añaden las nuevas)."""
     m = E["m"]
     previas = {(c, p): [] for c in MANOS for p in PUNTOS} if previas is None else previas
-    escena.colocar(m, distancia=float(dist), lateral=float(lateral), altura=0.0, inclinacion=float(inclinacion))
+    escena.colocar(m, distancia=float(dist), lateral=float(lateral), altura=float(altura), inclinacion=float(inclinacion),
+                   giro=float(giro))
     res = {}
     for c in MANOS:
         for p in PUNTOS:

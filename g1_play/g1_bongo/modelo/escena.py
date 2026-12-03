@@ -11,6 +11,8 @@
   altura       junta bongo_altura del URDF, m: 0 = el soporte a 47 mm del eje (lo mas bajo), hasta 0.30.
   inclinacion  junta bongo_inclinacion, grados: 0 = parches horizontales; positivo, inclinados hacia el robot
                (hasta 90); negativo, hacia el otro lado (hasta -21).
+  giro         giro del stand sobre el suelo alrededor del eje del tubo, grados (positivo, antihorario visto desde
+               arriba). 0 = la linea entre los dos tambores paralela a los hombros del robot.
 Con altura 0 e inclinacion 0, la parte superior del bongo esta a 0.977 m del suelo, como en el real.
 
 En MuJoCo el stand no tiene juntas (los golpes no lo mueven): la altura y la inclinacion se fijan en el modelo antes
@@ -47,8 +49,15 @@ LIMITE_ALTURA, LIMITE_INCLINACION = _limites()
 DISTANCIA, LATERAL, Z_EJE0 = _defecto()
 
 
-def cargar(distancia=None, lateral=None, altura=0.0, inclinacion=0.0, escena=ESCENA):
-    """MjModel de la escena con el stand en esa posicion. inclinacion en grados."""
+def _giro(grados):
+    """Cuaternion de la base del stand: en bongo_stand.xml esta girada 180 grados (el robot del lado de la rotula)."""
+    q = np.zeros(4)
+    mujoco.mju_axisAngle2Quat(q, np.array([0.0, 0.0, 1.0]), np.radians(180.0 + grados))
+    return q
+
+
+def cargar(distancia=None, lateral=None, altura=0.0, inclinacion=0.0, giro=0.0, escena=ESCENA):
+    """MjModel de la escena con el stand en esa posicion. inclinacion y giro en grados."""
     distancia = DISTANCIA if distancia is None else distancia
     lateral = LATERAL if lateral is None else lateral
     if not LIMITE_ALTURA[0] - 1e-9 <= altura <= LIMITE_ALTURA[1] + 1e-9:
@@ -57,6 +66,7 @@ def cargar(distancia=None, lateral=None, altura=0.0, inclinacion=0.0, escena=ESC
         raise ValueError(f"inclinacion {inclinacion} grados fuera de {LIMITE_INCLINACION}")
     s = mujoco.MjSpec.from_file(os.path.abspath(escena))
     s.body("bongo_base").pos = [distancia, lateral, 0.0]
+    s.body("bongo_base").quat = _giro(giro)
     s.body("bongo_link2").pos = [0.0, 0.0, Z_EJE0 + altura]
     q = np.zeros(4)
     mujoco.mju_axisAngle2Quat(q, np.array([0.0, 1.0, 0.0]), np.radians(inclinacion))
@@ -64,12 +74,13 @@ def cargar(distancia=None, lateral=None, altura=0.0, inclinacion=0.0, escena=ESC
     return s.compile()
 
 
-def colocar(m, distancia=None, lateral=None, altura=0.0, inclinacion=0.0):
+def colocar(m, distancia=None, lateral=None, altura=0.0, inclinacion=0.0, giro=0.0):
     """Mueve el stand en un MjModel ya cargado, sin recompilar (para barridos): el stand no tiene juntas y sus
     cuerpos son estaticos, asi que basta cambiar body_pos y body_quat. Despues hace falta mj_kinematics o mj_forward."""
     distancia = DISTANCIA if distancia is None else distancia
     lateral = LATERAL if lateral is None else lateral
     m.body("bongo_base").pos[:] = [distancia, lateral, 0.0]
+    m.body("bongo_base").quat[:] = _giro(giro)
     m.body("bongo_link2").pos[:] = [0.0, 0.0, Z_EJE0 + altura]
     mujoco.mju_axisAngle2Quat(m.body("bongo_link3").quat, np.array([0.0, 1.0, 0.0]), np.radians(inclinacion))
 

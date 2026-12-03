@@ -16,6 +16,10 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 > **Colocación recomendada (§4):** el stand a **0,56 m** (eje del tubo, desde el centro de la pelvis) y el bongo
 > inclinado **35° hacia el robot**, con la altura en el mínimo. Así las puntas de los 4 dedos de cada mano alternan
 > entre el centro del parche y su parte baja, casi en el borde. Vale con 0,40–0,68 m y 10°–55°.
+>
+> **Bongo real medido con la cámara del robot (2026-12-03, §4):** a **0,56 m** y **32°**, 1,5 cm a la izquierda
+> del robot y sin giro, con la altura en el mínimo. Ahí se cumplen las 4 tareas del análisis. Se midió sin marcas:
+> el suelo corrige el montaje de la cámara y los logos de los parches dan sus centros.
 
 ## 1. Qué se simula
 
@@ -246,6 +250,55 @@ Solo hay contactos de cada mano con su parche, de 15–18 N, sin roces con los a
 - **Errores mayores:** si el bongo real queda fuera de la zona robusta, se repite el análisis con la colocación
   medida.
 
+### Medida del bongo real con la cámara del robot
+
+**Cómo,** sin marcas ni calibración previa:
+1. **Captura** (`robot/capturar_camara.py`, en el PC2, solo lectura): la D435i de la cabeza (la mediana de 60
+   cuadros de profundidad a 848×480, una foto de color y su acelerómetro) y `rt/lowstate` (la cintura y la IMU).
+2. **Medida** (`analisis/medir_bongo.py`, en el PC):
+   - **Cámara:** se coloca con la cadena del URDF, con la pelvis inclinada según su IMU, la cintura medida y
+     `d435_joint`. MuJoCo y Pinocchio dan la misma pose.
+   - **Corrección con el suelo:** con el montaje del URDF, el suelo sale inclinado 2,4–2,8°: la cámara mira más
+     hacia abajo de lo que dice el URDF. El acelerómetro de la cámara da lo mismo en cabeceo (−2,7°).
+     - Se gira la cámara sobre sí misma hasta que el suelo sale horizontal (2,6–3,0°), y se sube 14–16 mm para que
+       salga a z = 0.
+     - Después, el acelerómetro queda a 0,3° en cabeceo y a 1,4° en alabeo.
+     - El giro alrededor de la vertical no se puede corregir así.
+   - **Parches:** la profundidad da el plano de cada uno, y el centro sale del logo negro de Meinl, que está en el
+     centro del parche: su elipse en la foto, llevada al plano.
+     - En la profundidad, el borde del parche pequeño sale mal (radio 77–79 mm en lugar de 88, por la sombra y
+       porque el cuero se curva en el borde). Solo queda como comprobación.
+     - Con el centro del logo y el radio del modelo, el borde dibujado cae sobre el borde real de la foto.
+   - **Stand:** se busca la distancia, el lateral, el giro, la inclinación y la altura que ponen los parches del
+     modelo donde se midieron.
+
+**Resultado, 2026-12-03:** el bongo se colocó a mano a «unos 0,56 m y 33°».
+
+| | Captura 1 | Captura 2 |
+|---|---|---|
+| Distancia | 0,561 m | 0,556 m |
+| Inclinación | 32,2° | 31,8° |
+| Lateral | +1,5 cm (a la izquierda del robot) | +1,5 cm |
+| Giro sobre el suelo | +0,2° | +0,4° |
+| Altura | +3 mm | +2 mm |
+| Lo que no encaja con el modelo | 3,2 mm y 1,0° | 3,3 mm y 1,1° |
+
+- **Parches (captura 1, marco del robot con el suelo en z = 0):**
+  - grande: centro en (0,424; −0,111; 0,949) m, inclinado 31,6°;
+  - pequeño: centro en (0,425; +0,124; 0,948) m, inclinado 32,8°;
+  - entre sus normales hay 1,7°;
+  - entre sus centros hay 235 mm, frente a 241,5 en el modelo.
+- **Tareas del análisis:** en esa colocación se cumplen las 4, sin choques, con 38–49° de margen en las juntas
+  (`medir_bongo.py --evaluar`, en 5 s).
+- **Sin la corrección del suelo** saldría 0,581 m y 34,7°. Con ella coincide con lo medido a mano.
+
+**Lo que queda incierto:**
+- **Giro de la cámara alrededor de la vertical:** el suelo no lo dice, y afecta al lateral y al giro del bongo.
+- **Los 14–16 mm en z:** no se sabe si vienen del montaje de la cámara o de la altura real de la pelvis. Para el
+  bongo respecto a los brazos, eso deja 1–2 cm de duda en altura.
+- **Golpes en el borde:** apuntan a 20 mm del borde. Antes hay que calibrar las manos respecto a la cámara, viendo
+  las manos sobre el parche (moviendo los brazos) o con una marca ArUco en la muñeca.
+
 ## 5. Uso
 
 Con el `python3` del sistema (mujoco 3.x, `unitree_sdk2py`):
@@ -264,7 +317,18 @@ python3 sim/prueba_parches.py --distancia 0.56 --inclinacion 35 --golpes 8 --pos
 
 python3 analisis/colocacion.py          # el analisis de §4 (~17 min) -> analisis/resultados/colocacion.json
 python3 analisis/colocacion.py --solo-resumen && python3 analisis/mapa.py   # resumen y mapa, sin repetirlo
+
+# §4: medir el bongo real con la camara del robot (la captura es solo lectura: no mueve nada)
+scp robot/capturar_camara.py unitree@192.168.0.152:/tmp/
+ssh unitree@192.168.0.152 '~/utec/teleoperacion/env_tv/bin/python /tmp/capturar_camara.py --salida /tmp/captura.npz'
+scp unitree@192.168.0.152:/tmp/captura.npz analisis/capturas/
+python3 analisis/medir_bongo.py analisis/capturas/captura.npz --evaluar
 ```
+
+- `medir_bongo.py` escribe `analisis/resultados/bongo_medido.json` (la colocación, los parches y los puntos de
+  centro y borde en el marco del robot) y `medicion_bongo.png` (la foto con lo medido y el modelo superpuesto).
+- Las capturas y la foto anotada no van al repo, que es público (`.gitignore`).
+- La cámara no puede estar abierta por otro programa, como el teleop.
 
 - `sim_bongo.py`:
   - **Bongo:** `--distancia`, `--lateral`, `--altura` e `--inclinacion` (§3).
@@ -314,7 +378,8 @@ g1_bongo/
 │   ├── generar_modelo.py       URDF → g1_manos_goma.xml
 │   ├── g1_manos_goma.xml       (generado) el G1 .152 fijo en Regular, 17 juntas y 17 motores
 │   ├── escena.xml              robot, bongo, suelo, luz y cámaras
-│   ├── escena.py               carga la escena con el bongo donde se quiera (distancia, altura, inclinación)
+│   ├── escena.py               carga la escena con el bongo donde se quiera (distancia, lateral, altura,
+│   │                           inclinación y giro)
 │   ├── bongo_stand.xml         (generado) el stand con el bongo para la escena, sin juntas
 │   ├── postura_regular_152.json  la medida en el robot
 │   └── bongo/
@@ -326,19 +391,26 @@ g1_bongo/
 ├── analisis/
 │   ├── colocacion.py           §4: distancia e inclinación del bongo con las que las puntas de los dedos llegan
 │   ├── mapa.py                 el mapa de resultados
-│   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png y posturas.png
+│   ├── medir_bongo.py          §4: dónde está el bongo real, con una captura de la cámara del robot
+│   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
+│   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
+│                               bongo_medido.json (el bongo real medido)
 ├── sim/
 │   ├── sim_bongo.py            simulador: MuJoCo + rt/arm_sdk + rt/lowstate + contactos
 │   ├── prueba_parches.py       golpes en los dos parches (solo simulador)
 │   └── prueba_arm_sdk.py       entrada, golpes a una postura fija y salida (solo simulador)
 └── robot/
-    └── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
+    ├── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
+    └── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
 ```
 
 ## 7. Pendiente
 
-1. **Colocar el bongo real** a 0,56 m y 35° (§4) y estimar su posición con la cámara del robot. Si queda fuera de
-   la zona robusta, repetir el análisis con la colocación medida.
+1. ~~Colocar el bongo real~~ **Hecho el 2026-12-03:** medido con la cámara a 0,56 m y 32° (§4), dentro de la
+   zona robusta.
+   - **Falta calibrar las manos respecto a la cámara** antes de golpear el borde. Hay que mover los brazos.
+   - **Distancia entre los centros de los parches:** se midieron 235 mm, y el modelo tiene 241,5. Comprobarla con
+     cinta métrica.
 2. **Bongo:**
    - **Altura total de los tambores:** no se midió. La da el estiramiento del modelo hasta los 145 mm: 185 mm del
      parche a la parte baja del aro inferior, y en la foto se estiman unos 180. Si importa, medirla y ajustar
