@@ -13,7 +13,12 @@ Con el bongo del modelo en la colocacion medida con la camara (analisis/medir_bo
      robot (la de la captura), y tambien la del modelo.
 El programa del robot (robot/tocar_bongo.py) solo reproduce estas posturas.
 
-    python3 analisis/plan_bongo.py [--medido analisis/resultados/bongo_medido.json]
+Con --manos analisis/resultados/manos_medidas.json (analisis/medir_manos.py) se corrige cada mano con lo que se
+midio con la camara: si la mano real esta d mas alla de donde la pone el modelo, sus posturas se calculan con el
+bongo del modelo movido -d (solo para esa mano), y asi la mano real llega al parche real. Los caminos se comprueban
+con el bongo sin mover y movido con la correccion de cada mano.
+
+    python3 analisis/plan_bongo.py [--medido analisis/resultados/bongo_medido.json] [--manos ...manos_medidas.json]
 """
 import argparse, json, os, sys, time
 import numpy as np
@@ -55,6 +60,12 @@ def ik_posicion(m, d, qadr, q17, lado, objetivo, iteraciones=400):
     return q, float(np.linalg.norm(e))
 
 
+def colocar(col, d=np.zeros(3)):
+    """El bongo del modelo en la colocacion medida, movido d (m, mundo)."""
+    C.escena.colocar(C.E["m"], distancia=col["distancia"] + d[0], lateral=col["lateral"] + d[1],
+                     altura=max(0.0, col["altura"]) + d[2], inclinacion=col["inclinacion"], giro=col["giro"])
+
+
 def choques_camino(m, d, qadr, qa, qb, pasos=PASOS):
     """Choques de los brazos (sin excepciones) en el camino interpolado en las juntas, las dos manos a la vez."""
     for s in np.linspace(0, 1, pasos + 1):
@@ -69,6 +80,7 @@ def choques_camino(m, d, qadr, qa, qb, pasos=PASOS):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
+    ap.add_argument("--manos", help="manos_medidas.json de analisis/medir_manos.py: corrige cada mano")
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "plan_bongo.json"))
     a = ap.parse_args()
     med = json.load(open(a.medido))
@@ -84,6 +96,24 @@ def main():
         sys.exit("no se cumplen las 4 tareas: " + "; ".join(
             f"{k}: {v.get('motivo', 'ok')}" for k, v in r["tareas"].items()) + " ".join(r["pares"]))
     T = r["tareas"]
+    T_nominal = dict(T)                  # sin corregir: de ella salen los puntos de paso
+    correccion = {lado: np.zeros(3) for lado in LADO}
+    if a.manos:
+        mm = json.load(open(a.manos))
+        for lado in LADO:
+            correccion[lado] = np.array(mm["manos"][lado]["desplazamiento_mundo_mm"]) / 1000
+            dd = -correccion[lado]
+            r = C.evaluar(col["distancia"] + dd[0], col["inclinacion"], lateral=col["lateral"] + dd[1],
+                          altura=max(0.0, col["altura"]) + dd[2], giro=col["giro"])
+            malas = [k for k, v in r["tareas"].items() if k.startswith(lado) and not v["ok"]]
+            malas += [p for p in r["pares"] if p.startswith(lado)]
+            if malas:
+                sys.exit(f"con la correccion de la mano {lado} no se cumple: {malas}")
+            for p in C.PUNTOS:
+                T[f"{lado}_{p}"] = r["tareas"][f"{lado}_{p}"]
+            print(f"  mano {lado}: corregida {np.round(correccion[lado] * 1000, 1)} mm (la real esta ahi respecto al "
+                  f"modelo): posturas con el bongo movido {np.round(dd * 1000, 1)} mm")
+        colocar(col)
     m, d = C.E["m"], C.E["d"]
     qadr = np.array([m.joint(n).qposadr[0] for n in JUNTAS])
     q_modelo = C.E["q0"][qadr].copy()
@@ -91,7 +121,9 @@ def main():
 
     espera = q_modelo.copy()
     for lado in LADO:
-        espera[LADO[lado]] = T[f"{lado}_centro"]["q_alzada"]
+        espera[LADO[lado]] = T_nominal[f"{lado}_centro"]["q_alzada"]
+    # los puntos de paso, con la espera sin corregir (los mismos que recorrio el robot en la etapa 1, si la
+    # correccion se mide despues): la correccion solo cambia la espera y las posturas sobre los parches
     pecho, paso = q_modelo.copy(), espera.copy()
     for lado in ("der", "izq"):
         if lado == "izq":
@@ -103,22 +135,31 @@ def main():
         paso, e2 = ik_posicion(m, d, qadr, paso, lado, sobre + PASO_ARRIBA)
         if max(e1, e2) > 0.005:
             sys.exit(f"IK de los puntos de paso ({lado}): error {max(e1, e2) * 1000:.0f} mm")
+    for lado in LADO:
+        espera[LADO[lado]] = T[f"{lado}_centro"]["q_alzada"]
 
     malos = []
-    for nombre, inicio in (("robot", q_robot), ("modelo", q_modelo)):
-        for tramo, qa, qb in ((f"inicio ({nombre}) -> pecho", inicio, pecho), ("pecho -> paso", pecho, paso),
-                              ("paso -> espera", paso, espera)):
-            ch = choques_camino(m, d, qadr, qa, qb)
-            print(f"  {tramo}: {ch or 'sin choques'}")
+    desplazamientos = {"sin mover": np.zeros(3)}
+    if a.manos:
+        desplazamientos.update({f"movido como la mano {lado}": -correccion[lado] for lado in LADO})
+    for nombre_d, dd in desplazamientos.items():
+        colocar(col, dd)
+        print(f"  bongo {nombre_d}:")
+        for nombre, inicio in (("robot", q_robot), ("modelo", q_modelo)):
+            for tramo, qa, qb in ((f"inicio ({nombre}) -> pecho", inicio, pecho), ("pecho -> paso", pecho, paso),
+                                  ("paso -> espera", paso, espera)):
+                ch = choques_camino(m, d, qadr, qa, qb)
+                print(f"    {tramo}: {ch or 'sin choques'}")
+                if ch:
+                    malos.append(f"{nombre_d}: {tramo}")
+        for lado in LADO:                    # cada mano entre centro y borde, con la otra en su espera
+            a_, b_ = espera.copy(), espera.copy()
+            b_[LADO[lado]] = T[f"{lado}_borde"]["q_alzada"]
+            ch = choques_camino(m, d, qadr, a_, b_)
+            print(f"    {lado}: alzada centro -> alzada borde: {ch or 'sin choques'}")
             if ch:
-                malos.append(tramo)
-    for lado in LADO:                    # cada mano entre centro y borde, con la otra en su espera
-        a_, b_ = espera.copy(), espera.copy()
-        b_[LADO[lado]] = T[f"{lado}_borde"]["q_alzada"]
-        ch = choques_camino(m, d, qadr, a_, b_)
-        print(f"  {lado}: alzada centro -> alzada borde: {ch or 'sin choques'}")
-        if ch:
-            malos.append(f"{lado} centro -> borde")
+                malos.append(f"{nombre_d}: {lado} centro -> borde")
+    colocar(col)
     if malos:
         sys.exit("caminos con choques: " + ", ".join(malos))
 
@@ -129,7 +170,9 @@ def main():
                        for p in C.PUNTOS}
     plan = dict(fecha=time.strftime("%Y-%m-%d %H:%M"), medido=os.path.basename(a.medido), captura=med["captura"],
                 colocacion=col, juntas=JUNTAS, lados={k: [v.start, v.stop] for k, v in LADO.items()},
-                alzada_m=C.ALZADA, borde_m=C.BORDE, inicio_modelo=q_modelo.tolist(), pecho=pecho.tolist(),
+                alzada_m=C.ALZADA, borde_m=C.BORDE, manos_medidas=os.path.basename(a.manos) if a.manos else None,
+                correccion_manos_mm={k: (v * 1000).tolist() for k, v in correccion.items()},
+                inicio_modelo=q_modelo.tolist(), pecho=pecho.tolist(),
                 paso=paso.tolist(), espera=espera.tolist(), manos=manos)
     with open(a.salida, "w") as f:
         json.dump(plan, f, indent=1)

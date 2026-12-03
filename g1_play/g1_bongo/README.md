@@ -428,6 +428,30 @@ ssh unitree@192.168.0.152 'cd ~/utec/bongo && ~/utec/teleoperacion/env_tv/bin/py
 - En la postura de Regular, el par de gravedad del modelo coincide con el que mide el robot en los brazos: mismo
   signo y a menos de 0,7 Nm.
 
+**Etapa 1 en el robot (2026-12-03, `--etapa espera --quieto 15 --lento 1.5`):** salió bien, sin aborto.
+- **Antes:** el bongo, medido otra vez, estaba a 5–7 mm y menos de 1° de la referencia.
+- **Seguimiento:** en movimiento, el brazo real va 7–10° por detrás de la consigna, y como mucho 13° (el codo).
+  Quieto, como mucho 1,4°. Es la fricción de las juntas, con la consigna limitada a 0,12 rad de la posición, como
+  en el teleop. En la simulación eran 2,4°.
+- **Cintura:** con los brazos delante, la cintura pitch cede 1,5° (kp 300, sin par de gravedad, como el teleop).
+
+**Calibración de las manos** (`analisis/medir_manos.py`, con la captura hecha en la espera):
+- **Método:** el modelo con la `q` medida, visto desde la cámara (profundidad y segmentación de MuJoCo), y un ICP de
+  traslación contra la nube real. Encaja con un rms de 3 mm.
+- **Resultado:**
+
+  | Mano | Respecto al modelo | Normal del parche | Hacia el robot | A lo ancho |
+  |---|---|---|---|---|
+  | Derecha | 14 mm | 6 mm más baja | 8 mm | 10 mm |
+  | Izquierda | 15 mm | 11 mm más baja | 10 mm | 2 mm |
+
+- **Comprobación:** en la misma captura, los parches salen a menos de 1,3 mm de la referencia, así que es la mano, no
+  la cámara.
+- **Corrección:** `plan_bongo.py --manos analisis/resultados/manos_medidas.json` calcula las posturas de cada mano
+  con el bongo del modelo movido al revés.
+  - Los puntos de paso no cambian: son los mismos que recorrió el robot en la etapa 1.
+  - La espera cambia como mucho 3°, y las posturas sobre los parches, 4°.
+
 ## 6. Qué hay aquí
 
 ```
@@ -453,6 +477,7 @@ g1_bongo/
 │   ├── mapa.py                 el mapa de resultados
 │   ├── medir_bongo.py          §4: dónde está el bongo real, con una captura de la cámara del robot
 │   ├── plan_bongo.py           §5b: posturas para tocar el bongo medido -> resultados/plan_bongo.json
+│   ├── medir_manos.py          §5b: dónde están las manos reales respecto al modelo (cámara, sin marcas)
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
 │                               bongo_medido.json (el bongo real medido)

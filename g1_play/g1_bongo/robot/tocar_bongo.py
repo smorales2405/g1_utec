@@ -280,6 +280,8 @@ class Bongo:
         self.fase = f"{lado}_{punto}_baja"
         self.tramo(abajo, p["bajar"] * self.a.lento)
         self.fase = f"{lado}_{punto}_abajo"
+        if "quieto" not in p:                                # en los toques: aviso para la camara
+            aviso(f"ABAJO: {lado} {punto}")
         self.quieto(p.get("quieto", self.a.pausa))
         self.fase = f"{lado}_{punto}_sube"
         self.tramo(base, p["subir"] * self.a.lento)
