@@ -1,0 +1,463 @@
+#!/usr/bin/env python3
+"""El G1 .152 toca el bongo por rt/arm_sdk con las posturas de analisis/plan_bongo.py. Por defecto, SOLO el simulador.
+
+Etapas (--etapa), de menos a mas riesgo:
+  espera  los brazos van de la postura de Regular a la espera (las dos manos 6 cm sobre el centro de su parche), se
+          quedan quietos --quieto s y vuelven. No toca el bongo.
+  toques  desde la espera, una mano cada vez y despacio, las puntas de los dedos bajan hasta tocar el parche y se
+          quedan --pausa s: derecha centro, derecha borde, izquierda centro, izquierda borde.
+  golpes  desde la espera, --golpes golpes alternando derecha centro, izquierda centro, derecha borde, izquierda
+          borde..., a --tempo golpes/s como mucho.
+Siempre, antes y despues:
+  - entrada: el peso de arm_sdk sube de 0 a 1 en RAMPA_PESO_S con la consigna en la postura medida al arrancar (los
+    brazos no se mueven), y despues inicio -> pecho -> paso -> espera (los puntos de paso del plan, para no pasar por
+    debajo de los tambores);
+  - salida: el mismo camino al reves hasta la postura del inicio, y el peso baja de 1 a 0 en RAMPA_PESO_S.
+
+El mensaje es el del teleop (G1_29_ArmController de xr_teleoperate, con lo que ya se movieron los dos G1): los 29
+motores en mode 1 con la postura medida al arrancar, kp/kd de g1.py (cintura 300, brazos 80, muñecas 40); la
+cintura (y las piernas, que arm_sdk no usa) se quedan en esa postura, y solo cambian los 14 motores de los brazos,
+con el par de gravedad del modelo (Pinocchio, URDF de las manos de goma) en la consigna. Como en el teleop, en cada
+brazo la consigna se queda como mucho a MAX_ERROR rad de la posicion medida: eso acota la fuerza si algo lo para.
+
+Seguridad:
+  - sin --robot: dominio 1 en lo (el simulador, sim/sim_bongo.py). Con --robot: dominio 0 en la IFACE de robot.conf
+    y, antes de publicar nada: robot.conf de este robot (MAC) con MANOS=goma, CheckMode no en Debug, FSM 501
+    (Regular), nadie publicando en rt/arm_sdk y los brazos cerca de la postura de Regular;
+  - vuelta segura: con Ctrl-C, SIGTERM o SIGHUP, si rt/lowstate deja de llegar, o si una junta de los brazos se
+    aparta mas de LIMITE_SEGUIMIENTO rad de la consigna durante mas de T_SEGUIMIENTO s: la mano que estuviera
+    abajo sube y los brazos vuelven por el camino de ida, y el peso baja. Otra señal durante la vuelta baja el peso
+    enseguida (1 s): los brazos vuelven a la locomocion en linea recta;
+  - registro a 50 Hz en logs/ (consigna, posicion y par medidos de los 17 motores).
+
+    python3 robot/tocar_bongo.py --etapa espera [--plan analisis/resultados/plan_bongo.json] [--lento 1.5]
+En el PC2 (~/utec/bongo, con g1.py y plan_bongo.json al lado):
+    ~/utec/teleoperacion/env_tv/bin/python tocar_bongo.py --robot --etapa espera
+    (con --comprobar, solo las comprobaciones, sin publicar nada)
+ANTES, en el robot: de pie en Regular (R1+Y), en el arnes, alguien con el mando, nadie cerca de los brazos, el
+bongo donde se midio.
+"""
+import argparse, json, os, signal, sys, threading, time
+import numpy as np
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [AQUI, os.path.dirname(AQUI)]
+import g1  # noqa: E402
+try:
+    import pinocchio as pin
+except ImportError:                                   # en el PC, Pinocchio esta en /opt/openrobots
+    sys.path.append("/opt/openrobots/lib/python3.10/site-packages")
+    import pinocchio as pin
+
+TELEOP = os.path.expanduser("~/utec/teleoperacion")
+URDFS = [os.path.join(TELEOP, "modelo", "g1_29dof_with_fake_hands.urdf"),
+         os.path.join(os.path.dirname(AQUI), "..", "..", "ros2_g1_ws", "src", "g1_edu_inspire_rh56e2_description",
+                      "urdf", "g1_29dof_with_fake_hands.urdf")]
+PLAN = [os.path.join(AQUI, "plan_bongo.json"), os.path.join(os.path.dirname(AQUI), "analisis", "resultados",
+                                                             "plan_bongo.json")]
+JUNTAS = [g1.MOTORES[i] for i in g1.ARM_SDK]
+BRAZOS = slice(3, 17)                    # en las 17 de arm_sdk: 0-2 cintura, 3-9 izquierdo, 10-16 derecho
+LADO = {"der": slice(10, 17), "izq": slice(3, 10)}
+NOMBRE = {"der": "derecha (parche grande)", "izq": "izquierda (parche pequeño)"}
+
+HZ = 250.0                               # como el teleop
+RAMPA_PESO_S = 2.0
+VEL = 0.6                                # rad/s en la junta que mas se mueve, en los traslados (por --lento)
+T_MIN = 1.0                              # s, traslado mas corto
+MAX_ERROR = 0.12                         # rad: el teleop limita a 30 rad/s * 1/250 s
+LIMITE_SEGUIMIENTO, T_SEGUIMIENTO = 0.35, 0.3
+SIN_ESTADO_S = 0.25
+LIMITE_INICIO = 0.35                     # rad: los brazos, al arrancar, tan cerca de la postura de Regular
+FSM_REGULAR = 501
+# toques (lentos) y golpes: duraciones en s; PASAR: la consigna pasa del contacto esa fraccion del camino de la
+# alzada al contacto, para llegar pese al retraso del PD (alzada 6 cm: 0.10 ~ 6 mm, 0.25 ~ 15 mm)
+TOQUE = dict(bajar=2.0, subir=1.5, cambio=1.5, pasar=0.10)
+GOLPE = dict(bajar=0.25, quieto=0.10, subir=0.30, cambio=0.35, pasar=0.25)
+PATRON = [("der", "centro"), ("izq", "centro"), ("der", "borde"), ("izq", "borde")]
+
+
+def suave(s):
+    s = min(max(s, 0.0), 1.0)
+    return 0.5 - 0.5 * np.cos(np.pi * s)
+
+
+def aviso(texto, t0=[None]):
+    if t0[0] is None:
+        t0[0] = time.monotonic()
+    try:
+        print(f"[{time.monotonic() - t0[0]:7.2f}] {texto}", flush=True)
+    except OSError:
+        pass
+
+
+class Vuelta(Exception):
+    """Hay que volver: señal, sin rt/lowstate o seguimiento perdido."""
+
+
+class Urgente(Exception):
+    """Otra señal durante la vuelta: bajar el peso ya."""
+
+
+class Estado:
+    def __init__(self):
+        self.cerrojo = threading.Lock()
+        self.q = self.tau = None
+        self.t, self.n, self.mode_machine = 0.0, 0, None
+
+    def recibir(self, msg):
+        q = np.array([msg.motor_state[i].q for i in range(g1.N_MOTORES)])
+        tau = np.array([msg.motor_state[i].tau_est for i in range(g1.N_MOTORES)])
+        with self.cerrojo:
+            self.q, self.tau, self.t, self.mode_machine = q, tau, time.monotonic(), msg.mode_machine
+            self.n += 1
+
+    def ultimo(self):
+        with self.cerrojo:
+            return self.q, self.tau, self.t, self.n
+
+
+class Bongo:
+    def __init__(self, a, plan):
+        from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelPublisher, ChannelSubscriber
+        from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
+        from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
+        from unitree_sdk2py.utils.crc import CRC
+        self.a, self.plan = a, plan
+        self.iface = "lo"
+        if a.robot:
+            self.iface = comprobar_robot_conf()
+        ChannelFactoryInitialize(0 if a.robot else 1, self.iface)
+        self.estado = Estado()
+        self.sub = ChannelSubscriber("rt/lowstate", LowState_)
+        self.sub.Init(self.estado.recibir, 10)
+        self._otros = [0]
+        self.sub_arm = ChannelSubscriber("rt/arm_sdk", LowCmd_)       # para ver si publica alguien mas
+        self.sub_arm.Init(lambda m: self._otros.__setitem__(0, self._otros[0] + 1), 10)
+        self._LowCmd, self._ChannelPublisher = LowCmd_, ChannelPublisher
+        self.msg, self.crc = unitree_hg_msg_dds__LowCmd_(), CRC()
+        urdf = next((u for u in URDFS if os.path.exists(u)), None)
+        if urdf is None:
+            sys.exit(f"no encuentro el URDF de las manos de goma en {URDFS}")
+        self.modelo = pin.buildModelFromUrdf(urdf)
+        self.datos = self.modelo.createData()
+        ids = [self.modelo.getJointId(n) for n in g1.MOTORES]
+        self.iq = np.array([self.modelo.joints[i].idx_q for i in ids])
+        self.iv = np.array([self.modelo.joints[i].idx_v for i in ids])
+        self.parar, self.volviendo, self.urgente = False, False, False
+        self.q_des = None
+        self.fase = "inicio"
+        self.registro, self._t_reg, self._fuera = [], 0.0, None
+
+    # --- comprobaciones ---
+    def preparar(self):
+        t0 = time.monotonic()
+        while self.estado.ultimo()[0] is None:
+            if time.monotonic() - t0 > 3.0:
+                sys.exit(f"no llega rt/lowstate (dominio {0 if self.a.robot else 1}, {self.iface})")
+            time.sleep(0.05)
+        if self.a.robot:
+            comprobar_modo()
+        time.sleep(1.0)
+        if self._otros[0]:
+            sys.exit(f"alguien mas publica en rt/arm_sdk ({self._otros[0]} mensajes en 1 s): el teleop u otro programa. "
+                     "Paralo antes.")
+        q, _, _, _ = self.estado.ultimo()
+        d = np.abs(q[g1.ARM_SDK] - g1.POSTURA_REGULAR[g1.ARM_SDK])[BRAZOS]
+        if d.max() > LIMITE_INICIO:
+            k = int(d.argmax()) + 3
+            sys.exit(f"los brazos no estan en la postura de Regular: {JUNTAS[k]} a {np.degrees(d.max()):.0f} grados "
+                     f"(como mucho {np.degrees(LIMITE_INICIO):.0f})")
+        if list(self.plan["juntas"]) != JUNTAS:
+            sys.exit("el plan no tiene las juntas de arm_sdk en el orden de g1.py")
+        self.q_inicio29 = q.copy()
+        self.inicio = q[g1.ARM_SDK].copy()
+        if self.a.comprobar:
+            return False
+        # el mensaje del teleop: los 29 motores en mode 1, en la postura medida, con sus kp y kd
+        self.msg.mode_pr = 0
+        self.msg.mode_machine = int(self.estado.mode_machine)
+        for i in range(g1.N_MOTORES):
+            c = self.msg.motor_cmd[i]
+            c.mode, c.q, c.dq, c.tau = 1, float(q[i]), 0.0, 0.0
+            if i in g1.BRAZOS:
+                c.kp, c.kd = float(g1.KP_ARM_SDK[i]), float(g1.KD_ARM_SDK[i])
+            elif i in (4, 10):                                        # tobillos pitch: los "debiles" del teleop
+                c.kp, c.kd = 80.0, 3.0
+            else:
+                c.kp, c.kd = 300.0, 3.0
+        self.msg.motor_cmd[g1.PESO].q = 0.0
+        self.pub = self._ChannelPublisher("rt/arm_sdk", self._LowCmd)
+        self.pub.Init()
+        self.q_des, self.peso = self.inicio.copy(), 0.0
+        self.t_sig = time.monotonic()
+        return True
+
+    # --- publicar ---
+    def gravedad(self, q17):
+        q = self.q_inicio29.copy()
+        q[g1.ARM_SDK] = q17
+        qp = pin.neutral(self.modelo)
+        qp[self.iq] = q
+        z = np.zeros(self.modelo.nv)
+        tau = pin.rnea(self.modelo, self.datos, qp, z, z)
+        return tau[self.iv][g1.ARM_SDK]
+
+    def enviar(self):
+        q29, tau29, t_est, _ = self.estado.ultimo()
+        ahora = time.monotonic()
+        qm = q29[g1.ARM_SDK]
+        if not self.volviendo:
+            if self.parar:
+                raise Vuelta("señal")
+            if ahora - t_est > SIN_ESTADO_S:
+                raise Vuelta(f"no llega rt/lowstate desde hace {ahora - t_est:.2f} s")
+            err = np.abs(qm - self.q_des)[BRAZOS]
+            if err.max() > LIMITE_SEGUIMIENTO and self.peso > 0.99:
+                self._fuera = self._fuera or ahora
+                if ahora - self._fuera > T_SEGUIMIENTO:
+                    raise Vuelta(f"{JUNTAS[int(err.argmax()) + 3]} a {np.degrees(err.max()):.0f} grados de su consigna")
+            else:
+                self._fuera = None
+        elif self.urgente:
+            raise Urgente()
+        # como el teleop: en los brazos, la consigna como mucho a MAX_ERROR de la posicion medida
+        q = self.q_des.copy()
+        delta = q[BRAZOS] - qm[BRAZOS]
+        q[BRAZOS] = qm[BRAZOS] + delta / max(np.abs(delta).max() / MAX_ERROR, 1.0)
+        tau = self.gravedad(self.q_des)
+        for k, i in enumerate(g1.ARM_SDK):
+            if i in g1.BRAZOS:
+                c = self.msg.motor_cmd[i]
+                c.q, c.dq, c.tau = float(q[k]), 0.0, float(tau[k])
+        self.msg.motor_cmd[g1.PESO].q = float(self.peso)
+        self.msg.crc = self.crc.Crc(self.msg)
+        self.pub.Write(self.msg)
+        if ahora - self._t_reg >= 0.02:
+            self._t_reg = ahora
+            self.registro.append((ahora, self.fase, self.peso, self.q_des.copy(), qm.copy(), tau29[g1.ARM_SDK].copy()))
+        self.t_sig += 1.0 / HZ
+        time.sleep(max(0.0, self.t_sig - time.monotonic()))
+        if time.monotonic() - self.t_sig > 0.1:                     # si se quedo atras, que no intente recuperar
+            self.t_sig = time.monotonic()
+
+    def tramo(self, qb, duracion):
+        qa = self.q_des.copy()
+        n = max(1, int(round(duracion * HZ)))
+        for k in range(1, n + 1):
+            self.q_des = qa + (qb - qa) * suave(k / n)
+            self.enviar()
+
+    def quieto(self, duracion):
+        for _ in range(max(1, int(round(duracion * HZ)))):
+            self.enviar()
+
+    def trasladar(self, qb, nombre):
+        dur = max(np.abs(qb - self.q_des).max() / VEL, T_MIN) * self.a.lento
+        self.fase = nombre
+        aviso(f"{nombre}: {dur:.1f} s")
+        self.tramo(qb, dur)
+
+    def rampa_peso(self, destino, duracion):
+        p0 = self.peso
+        n = max(1, int(round(duracion * HZ)))
+        for k in range(1, n + 1):
+            self.peso = p0 + (destino - p0) * suave(k / n)
+            self.enviar()
+
+    # --- posturas del plan ---
+    def con(self, base, lado, q7):
+        q = np.array(base, dtype=float).copy()
+        q[LADO[lado]] = q7
+        return q
+
+    def postura(self, lado, punto, que):
+        return np.array(self.plan["manos"][lado][punto][que])
+
+    def toque(self, base, lado, punto, p):
+        """De la alzada de (lado, punto) al contacto, pasando un poco, y vuelta; base: la postura de alzada."""
+        qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
+        abajo = self.con(base, lado, qc + p["pasar"] * (qc - qa))
+        self.fase = f"{lado}_{punto}_baja"
+        self.tramo(abajo, p["bajar"] * self.a.lento)
+        self.fase = f"{lado}_{punto}_abajo"
+        self.quieto(p.get("quieto", self.a.pausa))
+        self.fase = f"{lado}_{punto}_sube"
+        self.tramo(base, p["subir"] * self.a.lento)
+
+    # --- etapas ---
+    def ejecutar(self):
+        pl = self.plan
+        pecho, paso, espera = np.array(pl["pecho"]), np.array(pl["paso"]), np.array(pl["espera"])
+        for q in (pecho, paso, espera):
+            q[:3] = self.inicio[:3]                          # la cintura, donde estaba
+        self.pila = [self.inicio.copy()]                      # el camino de vuelta
+        aviso(f"arm_sdk: el peso sube a 1 en {RAMPA_PESO_S:.0f} s; los brazos, quietos en la postura de Regular")
+        self.fase = "peso_sube"
+        self.rampa_peso(1.0, RAMPA_PESO_S)
+        for q, nombre in ((pecho, "pecho"), (paso, "paso"), (espera, "espera")):
+            self.trasladar(q, f"a {nombre}")
+            self.pila.append(q.copy())
+        aviso("EN ESPERA: las manos 6 cm sobre el centro de los parches")
+        if self.a.etapa == "espera":
+            self.fase = "espera"
+            self.quieto(self.a.quieto)
+        elif self.a.etapa == "toques":
+            for lado in ("der", "izq"):
+                for punto in ("centro", "borde"):
+                    alzada = self.con(espera, lado, self.postura(lado, punto, "alzada"))
+                    if punto == "borde":
+                        self.trasladar(alzada, f"{lado}: alzada del borde")
+                        self.pila.append(alzada)
+                    aviso(f"toque: mano {NOMBRE[lado]}, {punto}; abajo {self.a.pausa:.1f} s")
+                    self.toque(alzada, lado, punto, TOQUE)
+                self.trasladar(espera, f"{lado}: vuelta a la espera")
+                del self.pila[-1]
+            self.fase = "espera"
+            self.quieto(1.0)
+        else:
+            actual = espera.copy()
+            periodo = 1.0 / self.a.tempo
+            for k in range(self.a.golpes):
+                t0 = time.monotonic()
+                lado, punto = PATRON[k % len(PATRON)]
+                alzada = self.con(actual, lado, self.postura(lado, punto, "alzada"))
+                if np.abs(alzada - actual).max() > 1e-9:
+                    self.fase = f"{lado}_{punto}_cambio"
+                    self.tramo(alzada, GOLPE["cambio"] * self.a.lento)
+                    self.pila[-1] = actual = alzada
+                aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}, {punto}")
+                self.toque(alzada, lado, punto, GOLPE)
+                resto = periodo - (time.monotonic() - t0)
+                if resto > 0:
+                    self.fase = "pausa"
+                    self.quieto(resto)
+            self.trasladar(espera, "a la espera")
+            self.pila[-1] = espera.copy()
+        self.volver("fin de la etapa")
+
+    def volver(self, motivo):
+        """Por el camino de ida, al reves, hasta la postura del inicio; despues el peso a 0."""
+        self.volviendo = True
+        aviso(f"VUELTA ({motivo})")
+        for k, q in enumerate(reversed(self.pila)):
+            dur = max(np.abs(q - self.q_des).max() / VEL, 0.5 if k == 0 else T_MIN) * self.a.lento
+            self.fase = "vuelta"
+            self.tramo(q, dur)
+        aviso(f"arm_sdk: el peso baja a 0 en {RAMPA_PESO_S:.0f} s")
+        self.fase = "peso_baja"
+        self.rampa_peso(0.0, RAMPA_PESO_S)
+        self.quieto(0.2)
+
+    def soltar_ya(self):
+        aviso("URGENTE: el peso baja a 0 en 1 s")
+        self.urgente, self.volviendo = False, True
+        self.fase = "peso_baja_urgente"
+        try:
+            self.rampa_peso(0.0, 1.0)
+            self.quieto(0.2)
+        except Urgente:
+            self.peso = 0.0
+            for _ in range(10):
+                self.enviar()
+
+    def guardar(self):
+        os.makedirs(os.path.join(AQUI, "logs"), exist_ok=True)
+        ruta = os.path.join(AQUI, "logs", time.strftime(f"tocar_bongo_{self.a.etapa}_%Y%m%d_%H%M%S.csv"))
+        with open(ruta, "w") as f:
+            f.write("t,fase,peso," + ",".join(f"{p}_{n}" for p in ("des", "med", "tau") for n in JUNTAS) + "\n")
+            t0 = self.registro[0][0] if self.registro else 0.0
+            for t, fase, w, qd, qm, tau in self.registro:
+                f.write(f"{t - t0:.3f},{fase},{w:.4f}," + ",".join(f"{x:.5f}" for x in np.r_[qd, qm, tau]) + "\n")
+        err = [np.degrees(np.abs(qm - qd)[BRAZOS].max()) for _, _, w, qd, qm, _ in self.registro if w > 0.99]
+        aviso(f"registro: {ruta}" + (f"; mayor error de seguimiento {max(err):.1f} grados" if err else ""))
+
+
+def comprobar_robot_conf():
+    sys.path.append(TELEOP)
+    try:
+        import config_robot
+    except ImportError:
+        sys.exit(f"no encuentro {TELEOP}/config_robot.py: con --robot, esto corre en el PC2 del G1")
+    conf = config_robot.leer()
+    manos = config_robot.manos(conf)                  # sale si robot.conf no es de este robot (MAC)
+    if manos != "goma":
+        sys.exit(f"robot.conf dice MANOS={manos}: esto es para el G1 de las manos de goma (.152)")
+    aviso(f"{conf.get('NOMBRE', '?')}: MAC comprobada, MANOS=goma, IFACE={conf.get('IFACE', 'eth1')}")
+    return conf.get("IFACE", "eth1")
+
+
+def comprobar_modo():
+    """Solo lectura: CheckMode (no Debug) y la FSM de la locomocion (501, Regular). Si no responden, no se sigue."""
+    from unitree_sdk2py.comm.motion_switcher.motion_switcher_client import MotionSwitcherClient
+    from unitree_sdk2py.g1.loco.g1_loco_client import LocoClient
+    msc = MotionSwitcherClient()
+    msc.SetTimeout(2.0)
+    msc.Init()
+    codigo, modo = msc.CheckMode()
+    aviso(f"CheckMode: {codigo} {modo}")
+    if codigo != 0 or not isinstance(modo, dict) or not modo.get("name"):
+        sys.exit("el robot no esta en la locomocion (CheckMode): ponlo de pie en Regular (R1+Y)")
+    loco = LocoClient()
+    loco.SetTimeout(2.0)
+    loco.Init()
+    codigo, fsm = loco.GetFsmId()
+    aviso(f"FSM: {fsm} (GetFsmId {codigo})")
+    if codigo != 0 or fsm != FSM_REGULAR:
+        sys.exit(f"la FSM es {fsm}, no {FSM_REGULAR} (Regular, R1+Y)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--etapa", choices=("espera", "toques", "golpes"), required=True)
+    ap.add_argument("--robot", action="store_true", help="el G1 real (dominio 0, IFACE de robot.conf), no el simulador")
+    ap.add_argument("--plan", default=next((p for p in PLAN if os.path.exists(p)), PLAN[0]))
+    ap.add_argument("--comprobar", action="store_true", help="solo las comprobaciones: no publica nada")
+    ap.add_argument("--lento", type=float, default=1.0, help="multiplica las duraciones (>= 1: mas despacio)")
+    ap.add_argument("--quieto", type=float, default=10.0, help="espera: s con las manos sobre los parches")
+    ap.add_argument("--pausa", type=float, default=1.0, help="toques: s con las puntas en el parche")
+    ap.add_argument("--golpes", type=int, default=8)
+    ap.add_argument("--tempo", type=float, default=1.0, help="golpes: golpes por segundo, como mucho")
+    a = ap.parse_args()
+    if a.lento < 1.0:
+        sys.exit("--lento no puede ser menor que 1")
+    plan = json.load(open(a.plan))
+    c = plan["colocacion"]
+    aviso(f"{'ROBOT' if a.robot else 'SIMULADOR'}, etapa {a.etapa}; plan {os.path.basename(a.plan)} ({plan['fecha']}): "
+          f"bongo a {c['distancia']:.3f} m, {c['inclinacion']:+.1f} grados, lateral {c['lateral'] * 100:+.1f} cm")
+    b = Bongo(a, plan)
+    if not b.preparar():
+        q = b.estado.ultimo()[0][g1.ARM_SDK]
+        d = np.degrees(np.abs(q - g1.POSTURA_REGULAR[g1.ARM_SDK]))
+        aviso(f"comprobaciones bien; no se publico nada. Brazos a {d[BRAZOS].max():.1f} grados como mucho de la "
+              f"postura de Regular medida el 2026-12-01; cintura {np.degrees(q[:3]).round(2)} grados")
+        os._exit(0)
+
+    def señal(num, _):
+        if b.volviendo:
+            b.urgente = True
+        b.parar = True
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, señal)
+    try:
+        try:
+            b.ejecutar()
+        except Vuelta as e:
+            b.volver(str(e))
+    except Urgente:
+        b.soltar_ya()
+    except Exception as e:                                    # un error del programa: volver igual
+        aviso(f"ERROR: {e!r}")
+        try:
+            b.volviendo = False
+            b.parar = False
+            b.volver("error")
+        except Urgente:
+            b.soltar_ya()
+    finally:
+        aviso(f"fin: peso {b.peso:.2f}")
+        b.guardar()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

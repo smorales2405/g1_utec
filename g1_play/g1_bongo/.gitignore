@@ -2,3 +2,5 @@
 # local; analisis/resultados/bongo_medido.json guarda lo medido.
 analisis/capturas/
 analisis/resultados/medicion_bongo.png
+# registros de robot/tocar_bongo.py
+robot/logs/

@@ -331,7 +331,8 @@ python3 analisis/medir_bongo.py analisis/capturas/captura.npz --evaluar
 - La cámara no puede estar abierta por otro programa, como el teleop.
 
 - `sim_bongo.py`:
-  - **Bongo:** `--distancia`, `--lateral`, `--altura` e `--inclinacion` (§3).
+  - **Bongo:** `--distancia`, `--lateral`, `--altura`, `--inclinacion` y `--giro` (§3), o `--medido
+    analisis/resultados/bongo_medido.json` (el bongo real, §4).
   - **Ejecución:** `--sin-visor` y `--segundos N`.
   - **Registro:** `--log sim.csv` guarda a 100 Hz el peso, `q`, `q_des` y el par de los 17 motores, y la fuerza y
     la posición de cada mano.
@@ -368,6 +369,65 @@ python3 analisis/medir_bongo.py analisis/capturas/captura.npz --evaluar
 | a 0,42 m, 30° | x 0,294, z 0,950 m | solo los dos parches (144 y 93 N: el golpe va a lo largo de la normal) |
 | a 0,30 m, 30°, altura 0,05 | x 0,174, z 1,000 m | demasiado cerca: la IK cruza los brazos por el cuerpo |
 
+## 5b. Tocar el bongo: `robot/tocar_bongo.py`
+
+**El plan** (`analisis/plan_bongo.py`, en el PC, 5 s) sale del bongo medido (`bongo_medido.json`):
+- las posturas de contacto y de alzada (6 cm sobre el parche) de cada mano en el centro y en el borde;
+- los puntos de paso desde Regular, con las manos delante del pecho y después sobre su espera;
+- comprobado sin choques, con los dos brazos a la vez, también desde la postura real de inicio.
+
+Va a `analisis/resultados/plan_bongo.json`.
+
+**El programa** reproduce el plan por `rt/arm_sdk`. Por defecto habla con el simulador; con `--robot`, con el G1.
+
+| Etapa | Qué hace |
+|---|---|
+| `espera` | las dos manos a 6 cm sobre el centro de su parche, quietas `--quieto` s, y vuelta; no toca |
+| `toques` | una mano cada vez, despacio, las puntas hasta el parche y `--pausa` s abajo: derecha centro y borde, izquierda centro y borde |
+| `golpes` | `--golpes` golpes alternando derecha centro, izquierda centro, derecha borde e izquierda borde, a `--tempo` golpes/s como mucho |
+
+- **Entrada y salida:** siempre igual. El peso sube de 0 a 1 en 2 s sin mover los brazos, y los brazos van
+  inicio → pecho → paso → espera. Al terminar, el mismo camino al revés y el peso baja en 2 s.
+- **El mensaje** es el del teleop: los 29 motores en la postura medida al arrancar, con kp y kd de `g1.py`. Solo
+  cambian los brazos, con el par de gravedad de Pinocchio. La consigna se queda como mucho a 0,12 rad de la posición
+  medida, lo que acota la fuerza.
+- **Con `--robot`, antes de publicar nada,** comprueba:
+  - que `robot.conf` es de este robot (MAC) y dice `MANOS=goma`;
+  - CheckMode y la FSM 501 (Regular);
+  - que nadie más publica en `rt/arm_sdk`;
+  - que los brazos están cerca de la postura de Regular.
+
+  `--comprobar` hace solo eso.
+- **Vuelta segura:** se activa con Ctrl-C, SIGTERM o SIGHUP, si deja de llegar `rt/lowstate`, o si una junta se
+  aparta 20° de su consigna durante 0,3 s. La mano que estaba abajo sube, y los brazos vuelven por el camino de ida.
+  Otra señal durante la vuelta baja el peso en 1 s.
+- **Registro:** a 50 Hz, en `logs/`.
+
+**En el simulador** (2026-12-03, con el bongo medido: `sim_bongo.py --medido analisis/resultados/bongo_medido.json`):
+
+| Etapa | Contactos | Dónde cae (previsto) | Fuerza |
+|---|---|---|---|
+| `espera` | ninguno | — | — |
+| `toques` | solo cada mano con su parche | centro 12–16 mm; borde 78–83 (85) y 60–66 mm (68) | ≤ 8 N |
+| `golpes` (8) | solo cada mano con su parche | centro 8–10 mm; borde 81–82 (85) y 63–64 mm (68) | ~20 N |
+
+El error de seguimiento máximo fue de 2,4° en `espera` y `toques`, y de 8° en `golpes`.
+
+**En el robot** (`~/utec/bongo`, con `g1.py` y `plan_bongo.json` al lado):
+
+```bash
+python3 analisis/plan_bongo.py
+ssh unitree@192.168.0.152 'mkdir -p ~/utec/bongo'
+scp robot/tocar_bongo.py g1.py analisis/resultados/plan_bongo.json unitree@192.168.0.152:~/utec/bongo/
+ssh unitree@192.168.0.152 'cd ~/utec/bongo && ~/utec/teleoperacion/env_tv/bin/python tocar_bongo.py --robot --etapa espera'
+```
+
+**Antes de moverlo, comprobado el 2026-12-03 sin publicar nada:**
+- `--comprobar` pasa: MAC, `MANOS=goma`, CheckMode `ai`, FSM 501, nadie en `rt/arm_sdk`, y los brazos a 8° como
+  mucho de la postura de Regular.
+- En la postura de Regular, el par de gravedad del modelo coincide con el que mide el robot en los brazos: mismo
+  signo y a menos de 0,7 Nm.
+
 ## 6. Qué hay aquí
 
 ```
@@ -392,6 +452,7 @@ g1_bongo/
 │   ├── colocacion.py           §4: distancia e inclinación del bongo con las que las puntas de los dedos llegan
 │   ├── mapa.py                 el mapa de resultados
 │   ├── medir_bongo.py          §4: dónde está el bongo real, con una captura de la cámara del robot
+│   ├── plan_bongo.py           §5b: posturas para tocar el bongo medido -> resultados/plan_bongo.json
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
 │                               bongo_medido.json (el bongo real medido)
@@ -400,6 +461,7 @@ g1_bongo/
 │   ├── prueba_parches.py       golpes en los dos parches (solo simulador)
 │   └── prueba_arm_sdk.py       entrada, golpes a una postura fija y salida (solo simulador)
 └── robot/
+    ├── tocar_bongo.py          §5b: toca el bongo por rt/arm_sdk (simulador, o el robot con --robot)
     ├── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
     └── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
 ```

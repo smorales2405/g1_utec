@@ -19,14 +19,16 @@ y el par se recorta al limite del motor (el del URDF). Es lo que se sabe de arm_
 locomocion no se sabe. Si rt/arm_sdk deja de llegar, se mantiene el ultimo mensaje (el robot real: sin probar).
 
 El bongo en su stand, delante del robot (modelo/escena.py): --distancia (x del eje del stand), --lateral, --altura
-(junta del stand, 0 a 0.30 m) e --inclinacion (grados, positivo hacia el robot, de -21 a 90).
+(junta del stand, 0 a 0.30 m), --inclinacion (grados, positivo hacia el robot, de -21 a 90) y --giro (grados, sobre
+el suelo). Con --medido analisis/resultados/bongo_medido.json, donde se midio el bongo real con la camara.
 
 Con contactos: los brazos chocan con el suelo, el bongo, el cuerpo y el otro brazo. Cada contacto nuevo de un brazo
 se escribe en la terminal con su fuerza normal (los del bongo, por pieza: parche_grande, tambor_pequeno, ...), y al
 final hay un resumen.
 
     python3 sim/sim_bongo.py [--sin-visor] [--segundos N] [--log sim.csv] [--escena modelo/escena.xml]
-                             [--distancia 0.30] [--lateral 0] [--altura 0] [--inclinacion 0]
+                             [--distancia 0.30] [--lateral 0] [--altura 0] [--inclinacion 0] [--giro 0]
+                             [--medido analisis/resultados/bongo_medido.json]
                              [--dominio 1] [--iface lo] [--hz-estado 500]
 
 Usa el python3 del sistema (mujoco 3.x + unitree_sdk2py). Se termina con Ctrl-C, cerrando el visor o con SIGTERM.
@@ -128,6 +130,9 @@ def main():
     ap.add_argument("--inclinacion", type=float, default=0.0,
                     help="inclinacion del bongo, grados: positivo hacia el robot, de "
                          f"{escena.LIMITE_INCLINACION[0]:.0f} a {escena.LIMITE_INCLINACION[1]:.0f}")
+    ap.add_argument("--giro", type=float, default=0.0, help="giro del stand sobre el suelo, grados")
+    ap.add_argument("--medido", help="bongo_medido.json de analisis/medir_bongo.py: el bongo donde se midio "
+                                     "(sustituye a --distancia, --lateral, --altura, --inclinacion y --giro)")
     ap.add_argument("--sin-visor", action="store_true", help="sin la ventana de MuJoCo")
     ap.add_argument("--segundos", type=float, default=0, help="terminar tras N s simulados (0 = hasta Ctrl-C)")
     ap.add_argument("--log", help="CSV a 100 Hz: peso, q, q_des y par de los 17 motores, fuerza y posicion de manos")
@@ -140,7 +145,12 @@ def main():
     from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
     from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowState_
 
-    m = escena.cargar(a.distancia, a.lateral, a.altura, a.inclinacion, escena=a.escena)
+    if a.medido:
+        import json
+        c = json.load(open(a.medido))["colocacion"]
+        a.distancia, a.lateral, a.inclinacion, a.giro = c["distancia"], c["lateral"], c["inclinacion"], c["giro"]
+        a.altura = max(0.0, c["altura"])
+    m = escena.cargar(a.distancia, a.lateral, a.altura, a.inclinacion, giro=a.giro, escena=a.escena)
     d = mujoco.MjData(m)                                # qpos0 = postura de Regular (ref de las juntas)
     qadr = np.array([m.joint(n).qposadr[0] for n in JUNTAS])
     vadr = np.array([m.joint(n).dofadr[0] for n in JUNTAS])
