@@ -497,6 +497,45 @@ de 2,5° a 3,5°) y la cintura pitch cede 1,5°.
 En una captura (izquierda, borde) la cámara salió 12–14 mm desplazada. Las alturas de esa captura se cuentan
 respecto al parche medido en ella misma.
 
+**Etapa 3, golpes lentos (2026-12-03, `--etapa golpes --golpes 8 --tempo 0.5 --lento 2`):** salió sin aborto.
+- **Precisión** (`analisis/analizar_golpes.py`, con la `q` medida y la corrección de las manos): los 8 llegaron al
+  parche donde se quería. El centro, a 1–12 mm; el borde, a 86 y 68 mm (previsto: 85 y 68).
+- **Velocidad:** llegan a 0,10–0,15 m/s, y algunos en el borde del parche pequeño no sonaron.
+- **Por qué:** el brazo real no sigue la consigna como el simulador. Es como un filtro de primer orden de ~0,2 s más
+  ~0,1 s de retraso, y la mano toca el parche al final de la bajada, casi parada.
+
+**Identificación del brazo real (`--etapa identificar`, `analisis/identificar_brazo.py`):** con las manos delante del
+pecho, escalones de 6° en 0,2 s del codo y del hombro pitch.
+
+| kp | τ real | τ en el simulador (`--real`) |
+|---|---|---|
+| 40 | 0,17–0,28 s | 0,23–0,28 s |
+| 80 | 0,10–0,12 s | 0,11–0,12 s |
+| 120 | 0,08–0,09 s | 0,07–0,08 s |
+
+- **El robot sí usa el kp que se le manda:** la respuesta cambia con él.
+- **Retraso fijo:** de rt/arm_sdk al movimiento hay ~0,1 s.
+- **Modelo:** equivale a 6 N·m·s/rad de amortiguamiento de más en cada junta de los brazos.
+- **`sim_bongo.py --real`** añade eso y el retraso. Reproduce la identificación, y también los golpes lentos y el
+  aborto que habría en el robot con traslados más rápidos.
+- **Consecuencia:** mover el codo a 2,8 rad/s cuesta ~17 N·m solo por ese amortiguamiento. El recorte de 0,12 rad del
+  teleop deja 9,6 N·m.
+
+**Compensación** (`tocar_bongo.py --adelanto 0.11 --max-error 0.35`, solo en los golpes y en los cambios entre
+centro y borde): la consigna se adelanta `q + 0,11 dq/dt`, la inversa del filtro.
+- **Traslados:** van siempre a 0,4 rad/s, sin adelanto y con el recorte del teleop.
+- **Seguimiento en los golpes:** se mide contra la consigna de hace 0,1 s, el retraso del robot.
+- **En el simulador `--real`**, velocidad de la mano al tocar:
+
+  | Golpes | Al tocar | Fuerza | Par máximo |
+  |---|---|---|---|
+  | sin compensar, `--lento 2` (como en el robot) | 0,08 m/s | 7–9 N | — |
+  | `--adelanto 0.11`, `--lento 1.5` | 0,27–0,30 m/s | 25–30 N | 13 N·m |
+  | `--adelanto 0.11`, `--lento 1` | 0,28–0,33 m/s | 24–34 N | 16 N·m |
+  | `--adelanto 0.21`, `--lento 1` | 0,34–0,40 m/s, pero 7–10 mm desviado | 31–41 N | 20 N·m |
+
+- **Precisión con 0,11:** el centro a 7–12 mm; el borde a 85–86 y 68–70 mm.
+
 ## 6. Qué hay aquí
 
 ```
@@ -524,6 +563,8 @@ g1_bongo/
 │   ├── plan_bongo.py           §5b: posturas para tocar el bongo medido -> resultados/plan_bongo.json
 │   ├── medir_manos.py          §5b: dónde están las manos reales respecto al modelo (cámara, sin marcas)
 │   ├── correccion_manos.py     §5b: media de "mano real - planeada" -> resultados/correccion_manos.json
+│   ├── analizar_golpes.py      §5b: dónde y a qué velocidad llega cada golpe, desde el registro del robot
+│   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
 │                               bongo_medido.json (el bongo real medido)

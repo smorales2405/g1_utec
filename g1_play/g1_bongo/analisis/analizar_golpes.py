@@ -4,9 +4,10 @@
 Para cada bajada (fases <mano>_<punto>_baja/_abajo/_sube): la mano real se estima con la cinematica del modelo con la
 q medida (pelvis y cintura de Regular, como en el plan) mas la correccion medida de esa mano (correccion_manos.json:
 mano real - planeada). Da la altura minima de las puntas de los 4 dedos sobre el parche medido (negativo: pasan del
-plano, es decir, empujan el parche), cuando llega (desde que empieza a bajar), y donde cae el centro de las puntas en
-el parche: r (hacia el robot; el borde de abajo esta en el radio) y t (a lo ancho). Ademas, el mayor error de
-seguimiento de cada fase.
+plano, es decir, empujan el parche), cuando llega (desde que empieza a bajar), con que velocidad las puntas cruzan
+el plano del parche (lo que hace que suene: a 0.10 m/s a veces no suena) y donde cae el centro de las puntas en el
+parche: r (hacia el robot; el borde de abajo esta en el radio) y t (a lo ancho). Ademas, el mayor error de
+seguimiento de cada fase. Con --correccion no (en el simulador) no se corrige la mano.
 
     python3 analisis/analizar_golpes.py robot/logs/tocar_bongo_golpes_<fecha>.csv
 """
@@ -65,7 +66,7 @@ def main():
 
     med = json.load(open(a.medido))
     col = med["colocacion"]
-    corr = json.load(open(a.correccion))["manos"] if os.path.exists(a.correccion) else {}
+    corr = json.load(open(a.correccion))["manos"] if a.correccion != "no" else {}
     m = escena.cargar()
     d = mujoco.MjData(m)
     escena.colocar(m, distancia=col["distancia"], lateral=col["lateral"], altura=col["altura"],
@@ -82,20 +83,25 @@ def main():
         er /= np.linalg.norm(er)
         et = np.cross(n, er)
         dd = np.array(corr.get(lado, {}).get("desplazamiento_mundo_mm", [0, 0, 0])) / 1000
-        mejor = None
+        mejor, alturas = None, []
         for i in range(i0, i1):
             d.qpos[:] = q0
             d.qpos[qadr] = qm[i]
             mujoco.mj_kinematics(m, d)
             puntas = d.xpos[b] + geo["centros"] @ d.xmat[b].reshape(3, 3).T + dd
             h = ((puntas - c) @ n - geo["radios"]).min()
+            alturas.append(h)
             if mejor is None or h < mejor[0]:
                 rel = (puntas - np.outer(geo["radios"], n)).mean(0) - c
                 mejor = (h, t[i] - t[i0], rel @ er, rel @ et)
+        alturas = np.array(alturas)
+        v = np.gradient(alturas, t[i0:i1])
+        cruce = np.flatnonzero(alturas < 0)
+        v_cruce = f"cruza a {-v[cruce[0]]:.2f} m/s" if len(cruce) else "no cruza"
         R = m.geom(f"parche_{tambor}").size[0]
         objetivo = 0.0 if punto == "centro" else R - C.BORDE
-        print(f"  {lado} {punto:6s}: {mejor[0] * 1000:+6.1f} mm a los {mejor[1]:.2f} s; r {mejor[2] * 1000:+4.0f} mm "
-              f"(objetivo {objetivo * 1000:+.0f}), t {mejor[3] * 1000:+4.0f} mm")
+        print(f"  {lado} {punto:6s}: {mejor[0] * 1000:+6.1f} mm a los {mejor[1]:.2f} s, {v_cruce}; r "
+              f"{mejor[2] * 1000:+4.0f} mm (objetivo {objetivo * 1000:+.0f}), t {mejor[3] * 1000:+4.0f} mm")
 
 
 if __name__ == "__main__":

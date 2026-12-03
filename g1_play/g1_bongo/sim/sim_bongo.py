@@ -22,6 +22,10 @@ El bongo en su stand, delante del robot (modelo/escena.py): --distancia (x del e
 (junta del stand, 0 a 0.30 m), --inclinacion (grados, positivo hacia el robot, de -21 a 90) y --giro (grados, sobre
 el suelo). Con --medido analisis/resultados/bongo_medido.json, donde se midio el bongo real con la camara.
 
+Con --real, el brazo responde como el del G1 .152 (robot/tocar_bongo.py --etapa identificar, 2026-12-03): un retraso
+de RETRASO_REAL s en rt/arm_sdk y AMORTIGUAMIENTO_REAL N m s/rad mas en cada junta de los brazos. Con eso la constante
+de tiempo con kp 40, 80 y 120 sale 0.22, 0.11 y 0.07 s (medido: 0.17-0.28, 0.10-0.12 y 0.08-0.09 s).
+
 Con contactos: los brazos chocan con el suelo, el bongo, el cuerpo y el otro brazo. Cada contacto nuevo de un brazo
 se escribe en la terminal con su fuerza normal (los del bongo, por pieza: parche_grande, tambor_pequeno, ...), y al
 final hay un resumen.
@@ -51,6 +55,8 @@ KP_LOCO = g1.KP_ARM_SDK[g1.ARM_SDK]
 KD_LOCO = g1.KD_ARM_SDK[g1.ARM_SDK]
 GRUPO_BRAZOS = 2 | 8                                   # contype de los brazos (generar_modelo.py)
 AVISO_SIN_ARM_SDK_S = 0.5
+RETRASO_REAL = 0.10                                    # s, de rt/arm_sdk al movimiento, en el robot
+AMORTIGUAMIENTO_REAL = 6.0                             # N m s/rad, en las 14 juntas de los brazos
 
 
 class ArmSdk:
@@ -133,6 +139,7 @@ def main():
     ap.add_argument("--giro", type=float, default=0.0, help="giro del stand sobre el suelo, grados")
     ap.add_argument("--medido", help="bongo_medido.json de analisis/medir_bongo.py: el bongo donde se midio "
                                      "(sustituye a --distancia, --lateral, --altura, --inclinacion y --giro)")
+    ap.add_argument("--real", action="store_true", help="el brazo como el del robot: retraso y amortiguamiento medidos")
     ap.add_argument("--sin-visor", action="store_true", help="sin la ventana de MuJoCo")
     ap.add_argument("--segundos", type=float, default=0, help="terminar tras N s simulados (0 = hasta Ctrl-C)")
     ap.add_argument("--log", help="CSV a 100 Hz: peso, q, q_des y par de los 17 motores, fuerza y posicion de manos")
@@ -161,6 +168,13 @@ def main():
     mujoco.mj_forward(m, d)
     assert np.allclose(d.qpos[qadr], Q_LOCO, atol=1e-6), "el modelo no arranca en la postura de Regular"
 
+    retraso = 0.0
+    if a.real:
+        brazos = [k for k, n in enumerate(JUNTAS) if not n.startswith("waist")]
+        m.dof_damping[vadr[brazos]] += AMORTIGUAMIENTO_REAL
+        retraso = RETRASO_REAL
+        print(f"--real: retraso {retraso:.2f} s en rt/arm_sdk y {AMORTIGUAMIENTO_REAL:.0f} N m s/rad mas en los brazos")
+    pendientes = []                                    # (tiempo simulado en que se aplica, cmd, peso)
     ChannelFactoryInitialize(a.dominio, a.iface)
     arm_sdk = ArmSdk()
     sub = ChannelSubscriber("rt/arm_sdk", LowCmd_)
@@ -208,6 +222,15 @@ def main():
             q, dq = d.qpos[qadr], d.qvel[vadr]
             grav = d.qfrc_bias[vadr]                     # gravedad (y Coriolis) del paso anterior
             cmd, peso, t_msg, n = arm_sdk.ultimo()
+            if retraso and cmd is not None:            # se aplica el mensaje de hace RETRASO_REAL s
+                if n != n_visto:
+                    pendientes.append((d.time + retraso, cmd, peso))
+                while len(pendientes) > 1 and pendientes[1][0] <= d.time:
+                    pendientes.pop(0)
+                if pendientes[0][0] <= d.time:
+                    _, cmd, peso = pendientes[0]
+                else:
+                    cmd = None
             if cmd is None:
                 w, edad = 0.0, -1.0
                 q_des, dq_des, kp, kd, tau = Q_LOCO, 0.0, KP_LOCO, KD_LOCO, grav

@@ -33,6 +33,16 @@ Seguridad:
     enseguida (1 s): los brazos vuelven a la locomocion en linea recta;
   - registro a 50 Hz en logs/ (consigna, posicion y par medidos de los 17 motores).
 
+El brazo real sigue rt/arm_sdk como un filtro de primer orden (tau ~0.11 s con kp 80) con ~0.1 s de retraso
+(--etapa identificar, analisis/identificar_brazo.py). Sin compensar, un golpe de 0.25 s no llega, y uno de 0.5 s
+llega a ~0.1 m/s (en el robot, algunos no sonaron). Con --adelanto TAU la consigna de los brazos se adelanta:
+q + TAU dq/dt (la inversa de ese filtro), y para eso tiene que poder alejarse mas de la posicion medida:
+--max-error (rad). Las dos cosas SOLO en los golpes y en los cambios de punto de la etapa golpes; en los traslados,
+toques y vuelta, nada de adelanto y la consigna a 0.12 rad (MAX_ERROR) como mucho, como el teleop.
+En el simulador con --real (el brazo del robot): sin compensar, los golpes de --lento 2 tocan a 0.08 m/s (7-9 N);
+con --adelanto 0.11 --max-error 0.35 y --lento 1, a 0.28-0.33 m/s (26-33 N), en su sitio. --pasar: cuanto pasa del
+parche la consigna de cada golpe (fraccion del camino de la alzada al contacto).
+
     python3 robot/tocar_bongo.py --etapa espera [--plan analisis/resultados/plan_bongo.json] [--lento 1.5]
 En el PC2 (~/utec/bongo, con g1.py y plan_bongo.json al lado):
     ~/utec/teleoperacion/env_tv/bin/python tocar_bongo.py --robot --etapa espera
@@ -65,17 +75,18 @@ NOMBRE = {"der": "derecha (parche grande)", "izq": "izquierda (parche pequeño)"
 
 HZ = 250.0                               # como el teleop
 RAMPA_PESO_S = 2.0
-VEL = 0.6                                # rad/s en la junta que mas se mueve, en los traslados (por --lento)
-T_MIN = 1.0                              # s, traslado mas corto
+VEL = 0.4                                # rad/s en la junta que mas se mueve, en los traslados (/ --lento): el
+T_MIN = 1.5                              # brazo real va filtrado; a 0.6 se queda >20 grados atras (s: el mas corto)
 MAX_ERROR = 0.12                         # rad: el teleop limita a 30 rad/s * 1/250 s
 LIMITE_SEGUIMIENTO, T_SEGUIMIENTO = 0.35, 0.3
+RETRASO_BRAZO = 0.10                     # s: en los golpes, el seguimiento se mide contra la consigna de hace esto
 SIN_ESTADO_S = 0.25
 LIMITE_INICIO = 0.35                     # rad: los brazos, al arrancar, tan cerca de la postura de Regular
 FSM_REGULAR = 501
 # toques (lentos) y golpes: duraciones en s; PASAR: la consigna pasa del contacto esa fraccion del camino de la
 # alzada al contacto, para llegar pese al retraso del PD (alzada 6 cm: 0.10 ~ 6 mm, 0.25 ~ 15 mm)
 TOQUE = dict(bajar=2.0, subir=1.5, cambio=1.5, pasar=0.10)
-GOLPE = dict(bajar=0.25, quieto=0.10, subir=0.30, cambio=0.35, pasar=0.25)
+GOLPE = dict(bajar=0.25, quieto=0.10, subir=0.30, cambio=0.35)            # pasar: --pasar (0.25 por defecto)
 PATRON = [("der", "centro"), ("izq", "centro"), ("der", "borde"), ("izq", "borde")]
 
 
@@ -147,7 +158,10 @@ class Bongo:
         self.iq = np.array([self.modelo.joints[i].idx_q for i in ids])
         self.iv = np.array([self.modelo.joints[i].idx_v for i in ids])
         self.parar, self.volviendo, self.urgente = False, False, False
+        self.golpeando = False                         # adelanto y --max-error solo mientras
         self.q_des = None
+        self.q_des_antes = None
+        self.historia = []                             # (t, q_des) de los ultimos RETRASO_BRAZO s
         self.fase = "inicio"
         self.registro, self._t_reg, self._fuera = [], 0.0, None
         self.dt_registro = 1.0 / a.registro_hz
@@ -215,7 +229,13 @@ class Bongo:
                 raise Vuelta("señal")
             if ahora - t_est > SIN_ESTADO_S:
                 raise Vuelta(f"no llega rt/lowstate desde hace {ahora - t_est:.2f} s")
-            err = np.abs(qm - self.q_des)[BRAZOS]
+            referencia = self.q_des
+            if self.golpeando:                       # el brazo real va ~0.1 s por detras: se compara con aquella
+                self.historia.append((ahora, self.q_des.copy()))
+                while len(self.historia) > 1 and self.historia[1][0] <= ahora - RETRASO_BRAZO:
+                    self.historia.pop(0)
+                referencia = self.historia[0][1]
+            err = np.abs(qm - referencia)[BRAZOS]
             if err.max() > LIMITE_SEGUIMIENTO and self.peso > 0.99:
                 self._fuera = self._fuera or ahora
                 if ahora - self._fuera > T_SEGUIMIENTO:
@@ -224,10 +244,14 @@ class Bongo:
                 self._fuera = None
         elif self.urgente:
             raise Urgente()
-        # como el teleop: en los brazos, la consigna como mucho a MAX_ERROR de la posicion medida
         q = self.q_des.copy()
+        golpe = self.golpeando and not self.volviendo
+        if golpe and self.a.adelanto > 0 and self.q_des_antes is not None:   # la inversa del filtro del brazo real
+            q[BRAZOS] += self.a.adelanto * (self.q_des[BRAZOS] - self.q_des_antes[BRAZOS]) * HZ
+        self.q_des_antes = self.q_des.copy()
+        # como el teleop: en los brazos, la consigna como mucho a MAX_ERROR (en los golpes, --max-error) de la medida
         delta = q[BRAZOS] - qm[BRAZOS]
-        q[BRAZOS] = qm[BRAZOS] + delta / max(np.abs(delta).max() / MAX_ERROR, 1.0)
+        q[BRAZOS] = qm[BRAZOS] + delta / max(np.abs(delta).max() / (self.a.max_error if golpe else MAX_ERROR), 1.0)
         tau = self.gravedad(self.q_des)
         for k, i in enumerate(g1.ARM_SDK):
             if i in g1.BRAZOS:
@@ -286,7 +310,7 @@ class Bongo:
     def toque(self, base, lado, punto, p):
         """De la alzada de (lado, punto) al contacto, pasando un poco, y vuelta; base: la postura de alzada."""
         qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
-        abajo = self.con(base, lado, qc + p["pasar"] * (qc - qa))
+        abajo = self.con(base, lado, qc + p.get("pasar", self.a.pasar) * (qc - qa))
         self.fase = f"{lado}_{punto}_baja"
         self.tramo(abajo, p["bajar"] * self.a.lento)
         self.fase = f"{lado}_{punto}_abajo"
@@ -335,6 +359,10 @@ class Bongo:
         else:
             actual = espera.copy()
             periodo = 1.0 / self.a.tempo
+            if self.a.adelanto > 0:
+                aviso(f"golpes con adelanto {self.a.adelanto:.2f} s y la consigna hasta {self.a.max_error:.2f} rad "
+                      "de la medida")
+            self.golpeando = True
             for k in range(self.a.golpes):
                 t0 = time.monotonic()
                 lado, punto = PATRON[k % len(PATRON)]
@@ -349,6 +377,7 @@ class Bongo:
                 if resto > 0:
                     self.fase = "pausa"
                     self.quieto(resto)
+            self.golpeando = False
             self.trasladar(espera, "a la espera")
             self.pila[-1] = espera.copy()
         self.volver("fin de la etapa")
@@ -457,9 +486,16 @@ def main():
     ap.add_argument("--golpes", type=int, default=8)
     ap.add_argument("--tempo", type=float, default=1.0, help="golpes: golpes por segundo, como mucho")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
+    ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
+    ap.add_argument("--max-error", type=float, default=MAX_ERROR, help="rad: la consigna, como mucho a esto de la "
+                    "posicion medida en los brazos")
+    ap.add_argument("--pasar", type=float, default=0.25, help="golpes: la consigna pasa del contacto esta fraccion "
+                    "del camino de la alzada al contacto")
     a = ap.parse_args()
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
+    if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= 0.6:
+        sys.exit("--adelanto de 0 a 0.3 s, --max-error de 0.05 a 0.4 rad y --pasar de 0 a 0.6")
     plan = json.load(open(a.plan))
     c = plan["colocacion"]
     aviso(f"{'ROBOT' if a.robot else 'SIMULADOR'}, etapa {a.etapa}; plan {os.path.basename(a.plan)} ({plan['fecha']}): "
