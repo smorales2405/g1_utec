@@ -1,0 +1,87 @@
+{
+ "que": "mano real - mano planeada, en la espera (analisis/medir_manos.py --plan)",
+ "manos": {
+  "der": {
+   "desplazamiento_mundo_mm": [
+    5.649890370892216,
+    -13.035525807525778,
+    -26.605143158136126
+   ],
+   "desviacion_mm": [
+    0.7183038332820931,
+    0.9704451035657344,
+    0.9215357912387977
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_1.npz",
+     "plan": "plan_sin_correccion.json",
+     "mm": [
+      4.760427397285177,
+      -12.743841887469127,
+      -25.375365424077103
+     ]
+    },
+    {
+     "captura": "captura_toque_izq_borde.npz",
+     "plan": "plan_corregido_1.json",
+     "mm": [
+      6.519571630372715,
+      -14.34276172166156,
+      -27.593632567738407
+     ]
+    },
+    {
+     "captura": "captura_toque_izq_centro.npz",
+     "plan": "plan_corregido_1.json",
+     "mm": [
+      5.669672085018757,
+      -12.019973813446647,
+      -26.846431482592862
+     ]
+    }
+   ]
+  },
+  "izq": {
+   "desplazamiento_mundo_mm": [
+    6.394590660443594,
+    -0.826799071601766,
+    -27.494845035187996
+   ],
+   "desviacion_mm": [
+    1.245079257943928,
+    1.5544745528408603,
+    1.7155609008950963
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_1.npz",
+     "plan": "plan_sin_correccion.json",
+     "mm": [
+      5.865802623845281,
+      -2.6896530855002174,
+      -29.564223651675068
+     ]
+    },
+    {
+     "captura": "captura_toque_der_borde.npz",
+     "plan": "plan_corregido_1.json",
+     "mm": [
+      5.204467251172294,
+      1.1155274829393607,
+      -25.363352228937853
+     ]
+    },
+    {
+     "captura": "captura_toque_der_centro.npz",
+     "plan": "plan_corregido_1.json",
+     "mm": [
+      8.113502106313208,
+      -0.9062716122444412,
+      -27.556959224951076
+     ]
+    }
+   ]
+  }
+ }
+}

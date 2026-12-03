@@ -447,10 +447,41 @@ ssh unitree@192.168.0.152 'cd ~/utec/bongo && ~/utec/teleoperacion/env_tv/bin/py
 
 - **Comprobación:** en la misma captura, los parches salen a menos de 1,3 mm de la referencia, así que es la mano, no
   la cámara.
-- **Corrección:** `plan_bongo.py --manos analisis/resultados/manos_medidas.json` calcula las posturas de cada mano
-  con el bongo del modelo movido al revés.
-  - Los puntos de paso no cambian: son los mismos que recorrió el robot en la etapa 1.
-  - La espera cambia como mucho 3°, y las posturas sobre los parches, 4°.
+- **Corrección:** `plan_bongo.py --manos ...` calcula las posturas de cada mano con el bongo del modelo movido al
+  revés. Los puntos de paso no cambian: son los mismos que recorrió el robot en la etapa 1.
+
+**Etapa 2 en el robot (2026-12-03, `--etapa toques --pausa 6 --lento 1.5`):** salió bien, sin aborto.
+- **Antes:** el bongo, medido dos veces, estaba quieto. En 5 capturas da 0,550–0,563 m y 31,1–32,5°, y lo que varía
+  es la corrección del suelo.
+- **Toques:** cuatro, con una captura de la cámara en cada uno (`medir_manos.py` da dónde quedan las puntas de los
+  dedos en el parche).
+
+  | Toque | Previsto | Centro de las 4 puntas, medido |
+  |---|---|---|
+  | derecha, centro | (0, 0) | a 11 mm |
+  | derecha, borde | a 85 mm del centro | a 84 mm |
+  | izquierda, centro | (0, 0) | a 7 mm |
+  | izquierda, borde | a 68 mm del centro | a 67 mm |
+
+- **Apoyo:** las puntas quedaron 5–8 mm por debajo del plano del parche, apoyadas. Por el error de las juntas, la
+  fuerza fue de unos 5 N.
+
+**La calibración de la etapa 1 se quedaba corta.** Con los brazos delante, la pelvis se inclina 1° más (la IMU pasa
+de 2,5° a 3,5°) y la cintura pitch cede 1,5°.
+- **Por qué faltaba:** el modelo con la `q` medida ya incluye eso, y el ICP solo veía el resto (6–11 mm).
+- **Lo que cuenta para el plan:** la mano real menos la planeada (`medir_manos.py --plan`, con la espera del plan, la
+  pelvis y la cintura de Regular).
+- **En las 6 manos que estaban en la espera** (3 capturas por mano), la mano real queda:
+
+  | Mano | Más baja | Más cerca del robot | A lo ancho | Dispersión |
+  |---|---|---|---|---|
+  | Derecha | 24–27 mm | 9 mm | 12–14 mm | 1 mm |
+  | Izquierda | 24–28 mm | 8–11 mm | −1 a 3 mm | 2 mm |
+
+- **Efecto en los toques:** la mano iba unos 20 mm más abajo de lo planeado, y el parche la paró antes de llegar a su
+  consigna. Por eso los toques cayeron donde se quería, pero apoyando de más.
+- **Corrección nueva:** `correccion_manos.py` las promedia en `correccion_manos.json`, y `plan_bongo.py --manos
+  analisis/resultados/correccion_manos.json` es el plan actual.
 
 ## 6. Qué hay aquí
 
@@ -478,6 +509,7 @@ g1_bongo/
 │   ├── medir_bongo.py          §4: dónde está el bongo real, con una captura de la cámara del robot
 │   ├── plan_bongo.py           §5b: posturas para tocar el bongo medido -> resultados/plan_bongo.json
 │   ├── medir_manos.py          §5b: dónde están las manos reales respecto al modelo (cámara, sin marcas)
+│   ├── correccion_manos.py     §5b: media de "mano real - planeada" -> resultados/correccion_manos.json
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
 │                               bongo_medido.json (el bongo real medido)

@@ -13,8 +13,21 @@ robot/tocar_bongo.py, las manos 6 cm sobre los parches):
 El resultado se da en el marco del parche de cada mano: n (a lo largo de su normal), r (en el parche, hacia el
 robot) y t (en el parche, a lo ancho), y en el mundo.
 
-    python3 analisis/medir_manos.py analisis/capturas/captura_espera_1.npz
--> analisis/resultados/manos_medidas.json y medicion_manos.png (no va al repo: es una foto)
+Ademas, las puntas de los 4 dedos de cada mano (las esferas de colocacion.py, con la q medida y el desplazamiento
+medido) respecto al parche medido (bongo_medido.json): a que altura estan sobre el plano del parche (0 = tocando) y
+donde cae el centro de los 4 contactos en el parche (r, t), para ver si un toque cayo donde se queria: el centro
+(0, 0) o el borde (R - 20 mm, 0). El plano del parche se mide tambien en la misma captura, sin la mano, como
+comprobacion.
+
+Con --plan plan_bongo.json (el plan con el que se movio el robot en la captura) se mide ademas lo que importa para
+corregir el plan: la mano real (q medida, pelvis inclinada como dice su IMU, mas el desplazamiento del ICP) menos la
+mano planeada (la espera del plan, con la pelvis y la cintura de Regular). Incluye lo que el modelo con la q medida
+no ve como error: con los brazos delante, la pelvis se inclina ~1 grado mas y la cintura cede ~1.5 grados, y las
+manos bajan 15-20 mm. Solo para las manos en la espera (las que no estan tocando). Se resta el desplazamiento del
+parche en esa captura (el error de la camara). Es la correccion que usa plan_bongo.py --manos.
+
+    python3 analisis/medir_manos.py analisis/capturas/captura_espera_1.npz [--salida manos_medidas.json]
+-> analisis/resultados/manos_medidas.json y medicion_manos_<captura>.png (no va al repo: es una foto)
 """
 import argparse, json, os, sys
 import numpy as np
@@ -25,6 +38,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [AQUI, os.path.join(os.path.dirname(AQUI), "modelo"), os.path.dirname(AQUI)]
 import medir_bongo as M        # noqa: E402
 import escena                  # noqa: E402
+import colocacion as C         # noqa: E402
 
 MANOS = {"der": ("right_rubber_hand", "grande"), "izq": ("left_rubber_hand", "pequeno")}
 CERCA = 0.05                  # m: puntos reales a menos de esto de la mano del modelo (con el desplazamiento actual)
@@ -81,12 +95,16 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("captura")
     ap.add_argument("--medido", default=os.path.join(M.RESULTADOS, "bongo_medido.json"))
+    ap.add_argument("--salida", default="manos_medidas.json", help="nombre del json en analisis/resultados/")
+    ap.add_argument("--plan", help="plan_bongo.json con el que se movio el robot: mano real - mano planeada")
     a = ap.parse_args()
     cap = dict(np.load(a.captura))
     med = json.load(open(a.medido))
     col = med["colocacion"]
+    plan = json.load(open(a.plan)) if a.plan else None
     m = escena.cargar()
     d = mujoco.MjData(m)
+    q_nominal, quat_nominal = d.qpos.copy(), m.body("pelvis").quat.copy()      # Regular, pelvis de g1.RPY_REGULAR
     escena.colocar(m, distancia=col["distancia"], lateral=col["lateral"], altura=col["altura"],
                    inclinacion=col["inclinacion"], giro=col["giro"])
     t_cam = M.camara_en_mundo(m, d, cap)                 # pone tambien la q de la captura en el modelo
@@ -130,6 +148,42 @@ def main():
               f"{t @ n * 1000:+.1f} mm a lo largo de la normal del parche, {t @ er * 1000:+.1f} hacia el robot y "
               f"{t @ et * 1000:+.1f} a lo ancho (mundo {np.round(t * 1000, 1)}); {len(real)} puntos reales, "
               f"{len(pm)} del modelo, rms {rms * 1000:.1f} mm")
+        # las puntas de los dedos respecto al parche medido
+        cm, nm = np.array(med["parches"][tambor]["centro"]), np.array(med["parches"][tambor]["normal"])
+        er_m = np.array([-1.0, 0.0, 0.0]) - (-nm[0]) * nm
+        er_m /= np.linalg.norm(er_m)
+        et_m = np.cross(nm, er_m)
+        geo = C.geometria_mano(m, d, "right" if lado == "der" else "left")
+        puntas = d.xpos[b] + geo["centros"] @ d.xmat[b].reshape(3, 3).T + t
+        alturas = (puntas - cm) @ nm - geo["radios"]
+        rel = (puntas - np.outer(geo["radios"], nm)).mean(0) - cm
+        cerca = np.min(np.linalg.norm(pw[:, None, :] - (pm + t)[None, ::50, :], axis=2), axis=1) > 0.03
+        dn = (pw - cm) @ nm
+        rad = np.linalg.norm((pw - cm) - np.outer(dn, nm), axis=1)
+        R = m.geom(f"parche_{tambor}").size[0]
+        plano = pw[(np.abs(dn) < 0.015) & (rad < R - 0.012) & cerca]
+        off_plano = float(np.median((plano - cm) @ nm)) if len(plano) > 200 else float("nan")
+        resultado[lado].update(puntas_altura_mm=(alturas * 1000).tolist(), puntas_r_mm=float(rel @ er_m * 1000),
+                               puntas_t_mm=float(rel @ et_m * 1000), radio_parche_mm=R * 1000,
+                               plano_en_esta_captura_mm=off_plano * 1000)
+        print(f"    puntas (indice, medio, anular, meñique) a {np.round(alturas * 1000, 1)} mm del parche; su centro "
+              f"en el parche a r = {rel @ er_m * 1000:+.0f} mm (hacia el robot; el borde en {R * 1000:.0f}) y "
+              f"t = {rel @ et_m * 1000:+.0f} mm. El parche, en esta captura, a {off_plano * 1000:+.1f} mm del medido")
+        if plan is not None and alturas.min() > 0.02:          # en la espera, no tocando
+            espera = np.array(plan["espera"])
+            q_act, quat_act = d.qpos.copy(), m.body("pelvis").quat.copy()
+            m.body("pelvis").quat[:] = quat_nominal
+            d.qpos[:] = q_nominal
+            d.qpos[[m.joint(n).qposadr[0] for n in plan["juntas"]]] = espera
+            mujoco.mj_kinematics(m, d)
+            planeadas = d.xpos[b] + geo["centros"] @ d.xmat[b].reshape(3, 3).T
+            m.body("pelvis").quat[:], d.qpos[:] = quat_act, q_act
+            mujoco.mj_kinematics(m, d)
+            dif = (puntas - planeadas).mean(0) - (off_plano if np.isfinite(off_plano) else 0.0) * nm
+            resultado[lado].update(real_menos_planeada_mm=(dif * 1000).tolist(), plan=os.path.basename(a.plan))
+            print(f"    real - planeada (espera de {os.path.basename(a.plan)}): {np.round(dif * 1000, 1)} mm: "
+                  f"{dif @ nm * 1000:+.1f} a lo largo de la normal, {dif @ er_m * 1000:+.1f} hacia el robot, "
+                  f"{dif @ et_m * 1000:+.1f} a lo ancho")
 
     import cv2
     foto = cap["color_bgr"].copy()
@@ -145,12 +199,13 @@ def main():
             cv2.drawContours(foto, contornos, -1, col_, 1, cv2.LINE_AA)
     cv2.putText(foto, "rojo: mano del modelo; verde/amarillo: movida segun la medida", (8, 20),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-    cv2.imwrite(os.path.join(M.RESULTADOS, "medicion_manos.png"), foto)
+    imagen = os.path.join(M.RESULTADOS, f"medicion_manos_{os.path.splitext(os.path.basename(a.captura))[0]}.png")
+    cv2.imwrite(imagen, foto)
     salida = dict(captura=os.path.basename(a.captura), medido=os.path.basename(a.medido),
                   correccion_suelo=dict(giro=giro, dz_mm=dz * 1000), manos=resultado, q=cap["q"].tolist())
-    with open(os.path.join(M.RESULTADOS, "manos_medidas.json"), "w") as f:
+    with open(os.path.join(M.RESULTADOS, a.salida), "w") as f:
         json.dump(salida, f, indent=1)
-    print(os.path.join(M.RESULTADOS, "medicion_manos.png"))
+    print(imagen)
 
 
 if __name__ == "__main__":

@@ -4,4 +4,4 @@ analisis/capturas/
 analisis/resultados/medicion_bongo.png
 # registros de robot/tocar_bongo.py
 robot/logs/
-analisis/resultados/medicion_manos.png
+analisis/resultados/medicion_manos*.png
