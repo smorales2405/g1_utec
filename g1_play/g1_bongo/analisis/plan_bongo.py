@@ -37,6 +37,7 @@ ESPEJO = np.array([1, -1, -1, 1, -1, 1, -1])                  # brazo izquierdo 
 PASO_PECHO = (0.12, 1.00)                                     # m: x, z del centro de la mano delante del pecho
 PASO_ARRIBA = np.array([-0.10, 0.0, 0.12])                    # m: sobre la espera
 PASOS = 20                                                    # posturas que se comprueban en cada camino
+MARGEN_PASO = np.radians(5)                                   # los puntos de paso, a 5 grados de los limites
 
 
 def ik_posicion(m, d, qadr, q17, lado, objetivo, iteraciones=400):
@@ -44,7 +45,7 @@ def ik_posicion(m, d, qadr, q17, lado, objetivo, iteraciones=400):
     q = q17.copy()
     idx = np.arange(17)[LADO[lado]]
     vadr = np.array([m.joint(JUNTAS[i]).dofadr[0] for i in idx])
-    lim = m.jnt_range[[m.joint(JUNTAS[i]).id for i in idx]]
+    lim = m.jnt_range[[m.joint(JUNTAS[i]).id for i in idx]] + np.array([MARGEN_PASO, -MARGEN_PASO])
     sitio = m.site(SITIO[lado]).id
     jac = np.zeros((3, m.nv))
     for _ in range(iteraciones):

@@ -8,6 +8,9 @@ Etapas (--etapa), de menos a mas riesgo:
           quedan --pausa s: derecha centro, derecha borde, izquierda centro, izquierda borde.
   golpes  desde la espera, --golpes golpes alternando derecha centro, izquierda centro, derecha borde, izquierda
           borde..., a --tempo golpes/s como mucho.
+  identificar  lejos del bongo, en el punto de paso delante del pecho: pequeños escalones (6 grados en 0.2 s) del
+          codo y del hombro pitch de los dos brazos con kp 40, 80 y 120, para ver como responde el brazo real a
+          rt/arm_sdk (registro a 250 Hz).
 Siempre, antes y despues:
   - entrada: el peso de arm_sdk sube de 0 a 1 en RAMPA_PESO_S con la consigna en la postura medida al arrancar (los
     brazos no se mueven), y despues inicio -> pecho -> paso -> espera (los puntos de paso del plan, para no pasar por
@@ -147,6 +150,7 @@ class Bongo:
         self.q_des = None
         self.fase = "inicio"
         self.registro, self._t_reg, self._fuera = [], 0.0, None
+        self.dt_registro = 1.0 / a.registro_hz
 
     # --- comprobaciones ---
     def preparar(self):
@@ -232,7 +236,7 @@ class Bongo:
         self.msg.motor_cmd[g1.PESO].q = float(self.peso)
         self.msg.crc = self.crc.Crc(self.msg)
         self.pub.Write(self.msg)
-        if ahora - self._t_reg >= 0.02:
+        if ahora - self._t_reg >= self.dt_registro - 1e-4:
             self._t_reg = ahora
             self.registro.append((ahora, self.fase, self.peso, self.q_des.copy(), qm.copy(), tau29[g1.ARM_SDK].copy()))
         self.t_sig += 1.0 / HZ
@@ -256,6 +260,12 @@ class Bongo:
         self.fase = nombre
         aviso(f"{nombre}: {dur:.1f} s")
         self.tramo(qb, dur)
+
+    def poner_kp(self, kp):
+        """kp de hombros y codos (las muñecas no cambian); kd, el de g1.py."""
+        for i in g1.BRAZOS:
+            if i not in g1.MUNECAS:
+                self.msg.motor_cmd[i].kp = float(kp)
 
     def rampa_peso(self, destino, duracion):
         p0 = self.peso
@@ -296,9 +306,15 @@ class Bongo:
         aviso(f"arm_sdk: el peso sube a 1 en {RAMPA_PESO_S:.0f} s; los brazos, quietos en la postura de Regular")
         self.fase = "peso_sube"
         self.rampa_peso(1.0, RAMPA_PESO_S)
-        for q, nombre in ((pecho, "pecho"), (paso, "paso"), (espera, "espera")):
+        ida = ((pecho, "pecho"),) if self.a.etapa == "identificar" else ((pecho, "pecho"), (paso, "paso"),
+                                                                           (espera, "espera"))
+        for q, nombre in ida:
             self.trasladar(q, f"a {nombre}")
             self.pila.append(q.copy())
+        if self.a.etapa == "identificar":
+            self.identificar(pecho)
+            self.volver("fin de la etapa")
+            return
         aviso("EN ESPERA: las manos 6 cm sobre el centro de los parches")
         if self.a.etapa == "espera":
             self.fase = "espera"
@@ -336,6 +352,27 @@ class Bongo:
             self.trasladar(espera, "a la espera")
             self.pila[-1] = espera.copy()
         self.volver("fin de la etapa")
+
+    def identificar(self, base):
+        codos, hombros = [6, 13], [3, 10]
+        try:
+            for kp in (40.0, 80.0, 120.0):
+                self.poner_kp(kp)
+                aviso(f"identificar: kp {kp:.0f} en hombros y codos")
+                self.fase = f"id_kp{kp:.0f}_quieto"
+                self.quieto(1.0)
+                for k, signo in enumerate((-1.0, 1.0)):
+                    q = base.copy()
+                    q[codos] += np.radians(6.0)
+                    q[hombros] += signo * np.radians(6.0)
+                    self.fase = f"id_kp{kp:.0f}_ida{k}"
+                    self.tramo(q, 0.2)
+                    self.quieto(1.2)
+                    self.fase = f"id_kp{kp:.0f}_vuelta{k}"
+                    self.tramo(base, 0.2)
+                    self.quieto(1.2)
+        finally:
+            self.poner_kp(g1.KP_ARM_SDK[g1.BRAZOS[0]])
 
     def volver(self, motivo):
         """Por el camino de ida, al reves, hasta la postura del inicio; despues el peso a 0."""
@@ -410,7 +447,7 @@ def comprobar_modo():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--etapa", choices=("espera", "toques", "golpes"), required=True)
+    ap.add_argument("--etapa", choices=("espera", "toques", "golpes", "identificar"), required=True)
     ap.add_argument("--robot", action="store_true", help="el G1 real (dominio 0, IFACE de robot.conf), no el simulador")
     ap.add_argument("--plan", default=next((p for p in PLAN if os.path.exists(p)), PLAN[0]))
     ap.add_argument("--comprobar", action="store_true", help="solo las comprobaciones: no publica nada")
@@ -419,6 +456,7 @@ def main():
     ap.add_argument("--pausa", type=float, default=1.0, help="toques: s con las puntas en el parche")
     ap.add_argument("--golpes", type=int, default=8)
     ap.add_argument("--tempo", type=float, default=1.0, help="golpes: golpes por segundo, como mucho")
+    ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
     a = ap.parse_args()
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
