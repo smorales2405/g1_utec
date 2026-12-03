@@ -483,6 +483,20 @@ de 2,5° a 3,5°) y la cintura pitch cede 1,5°.
 - **Corrección nueva:** `correccion_manos.py` las promedia en `correccion_manos.json`, y `plan_bongo.py --manos
   analisis/resultados/correccion_manos.json` es el plan actual.
 
+**Etapa 2 repetida con la corrección completa (2026-12-03):** salió bien, sin aborto.
+
+| | Con la primera corrección | Con la completa (previsto) |
+|---|---|---|
+| Puntas en la espera | 35–45 mm sobre el parche | 58–64 mm (60) |
+| Derecha, centro | a 11 mm del centro | a 10 mm |
+| Derecha, borde | a 84 mm | a 89 mm (85) |
+| Izquierda, centro | a 7 mm | a 3 mm |
+| Izquierda, borde | a 67 mm | a 71 mm (68) |
+| Altura de las puntas al tocar | 5–8 mm por debajo del plano | de −3 a +5 mm |
+
+En una captura (izquierda, borde) la cámara salió 12–14 mm desplazada. Las alturas de esa captura se cuentan
+respecto al parche medido en ella misma.
+
 ## 6. Qué hay aquí
 
 ```
