@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Como responde el brazo a rt/arm_sdk: registro de robot/tocar_bongo.py --etapa identificar (250 Hz).
 
-En cada bloque de kp (40, 80, 120) hay escalones de 6 grados en 0.2 s del codo y del hombro pitch de los dos brazos.
+En cada bloque de kp (40, 80, 120 con rt/arm_sdk; 1, 2 y 3 veces el del entrenamiento con la politica) hay escalones de 6 grados en 0.2 s del codo y del hombro pitch de los dos brazos.
 Para cada junta y bloque se ajusta a la respuesta medida un filtro de primer orden de la consigna (constante de
 tiempo tau, mas un retraso puro), y se mira el par medido: si el robot usara el kp que se le manda, la respuesta
 seria mas rapida y el par mas alto con kp mas alto.
@@ -44,7 +44,8 @@ def main():
     t, fase, qd, qm, tau = A.leer(a.registro)
     print(f"{os.path.basename(a.registro)}: {len(t) / t[-1]:.0f} muestras/s")
     print(f"{'junta':18s} {'kp':>4s}  {'tau (s)':>7s} {'retraso':>7s} {'rms':>6s}   {'t 90 %':>6s}  {'par: salto medido (Nm)':>22s}")
-    for kp in ("40", "80", "120"):
+    bloques = list(dict.fromkeys(f.split("_")[1][2:] for f in fase if f.startswith("id_kp")))
+    for kp in bloques:
         s = np.flatnonzero(np.char.startswith(fase, f"id_kp{kp}_"))
         if not len(s):
             continue

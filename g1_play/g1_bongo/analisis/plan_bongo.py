@@ -13,12 +13,20 @@ Con el bongo del modelo en la colocacion medida con la camara (analisis/medir_bo
      robot (la de la captura), y tambien la del modelo.
 El programa del robot (robot/tocar_bongo.py) solo reproduce estas posturas.
 
+Con --cuerpo cuerpo.json, para la politica de piernas (deploy.py --arm_input, rt/arm_reference): el cuerpo ya no esta
+fijo en Regular. cuerpo.json trae dos posturas de los 29 motores (rad, orden de rt/lowstate): "reposo" (los brazos en
+la pose de reposo de la politica, cuando se midio el bongo) y "trabajo" (las manos sobre los parches). La pelvis sale
+de las piernas con los pies quietos (modelo/cuerpo.py): las tareas y los caminos cerca del bongo, con la de trabajo;
+el primer tramo (inicio -> pecho), con la de reposo. El inicio es la pose de reposo de la politica (su
+data/pose_reposo.json: lo que manda deploy.py cuando no le llega nada), y la cintura del modelo, la de cada postura.
+
 Con --manos analisis/resultados/manos_medidas.json (analisis/medir_manos.py) se corrige cada mano con lo que se
 midio con la camara: si la mano real esta d mas alla de donde la pone el modelo, sus posturas se calculan con el
 bongo del modelo movido -d (solo para esa mano), y asi la mano real llega al parche real. Los caminos se comprueban
 con el bongo sin mover y movido con la correccion de cada mano.
 
     python3 analisis/plan_bongo.py [--medido analisis/resultados/bongo_medido.json] [--manos ...manos_medidas.json]
+                                   [--cuerpo cuerpo.json]
 """
 import argparse, json, os, sys, time
 import numpy as np
@@ -29,6 +37,7 @@ BONGO = os.path.dirname(AQUI)
 sys.path[:0] = [AQUI, BONGO, os.path.join(BONGO, "modelo")]
 import colocacion as C        # noqa: E402
 import g1                     # noqa: E402
+import cuerpo as CU           # noqa: E402
 
 JUNTAS = [g1.MOTORES[i] for i in g1.ARM_SDK]
 LADO = {"der": slice(10, 17), "izq": slice(3, 10)}            # en el orden de las 17 de arm_sdk
@@ -36,6 +45,15 @@ SITIO = {"der": "mano_der", "izq": "mano_izq"}
 ESPEJO = np.array([1, -1, -1, 1, -1, 1, -1])                  # brazo izquierdo = espejo del derecho
 PASO_PECHO = (0.12, 1.00)                                     # m: x, z del centro de la mano delante del pecho
 PASO_ARRIBA = np.array([-0.10, 0.0, 0.12])                    # m: sobre la espera
+PECHO_SEMILLA = np.radians([51.7, -17.6, 11.4, -55.0, -15.4, -25.7, -9.2])
+"""Brazo derecho en el punto de paso del pecho que hizo el robot (etapas 1 a 3, 2026-12-03): la semilla de su IK con
+la politica. Desde su pose de reposo, la IK (solo posicion, 7 juntas) puede acabar con el codo en el torso."""
+SUBIDA = 3
+SUBIDA_AFUERA = 0.03          # m: en la subida, las manos se separan del cuerpo (a los lados) para no rozar las caderas
+PASO_PECHO_POLITICA = (0.12, 1.05)      # con la politica, el pecho mas alto: el bongo va mas cerca
+"""Con la politica (--cuerpo), puntos de paso entre el reposo y el pecho: la mano sube en linea recta hasta el pecho.
+Con el bongo cerca (a menos de ~0.55 m), la linea recta en las juntas abomba la mano hasta x = 0.24 m a la altura de
+los tambores, y el tambor grande empieza en x ~0.21 m."""
 PASOS = 20                                                    # posturas que se comprueban en cada camino
 MARGEN_PASO = np.radians(5)                                   # los puntos de paso, a 5 grados de los limites
 
@@ -82,15 +100,32 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
     ap.add_argument("--manos", help="manos_medidas.json de analisis/medir_manos.py: corrige cada mano")
+    ap.add_argument("--cuerpo", help="cuerpo.json (reposo y trabajo, q29): con la politica de piernas")
+    ap.add_argument("--colocacion", type=float, nargs=2, metavar=("DISTANCIA", "INCLINACION"),
+                    help="en vez de la medida: el bongo ahi (m, grados), centrado y sin giro (para la simulacion)")
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "plan_bongo.json"))
     a = ap.parse_args()
     med = json.load(open(a.medido))
     col = med["colocacion"]
+    if a.colocacion:
+        col = dict(distancia=a.colocacion[0], inclinacion=a.colocacion[1], lateral=0.0, giro=0.0, altura=0.0)
+        med = dict(med, captura=f"colocacion dada: {a.colocacion[0]:.3f} m, {a.colocacion[1]:.1f} grados",
+                   colocacion=col)
     print(f"bongo medido ({os.path.basename(a.medido)}, {med['captura']}): distancia {col['distancia']:.3f} m, lateral "
           f"{col['lateral'] * 100:+.1f} cm, giro {col['giro']:+.1f}, inclinacion {col['inclinacion']:+.1f}, altura "
           f"{col['altura'] * 1000:+.0f} mm")
 
     C.iniciar()
+    cuerpos = None
+    if a.cuerpo:
+        cj = json.load(open(a.cuerpo))
+        cu = CU.Cuerpo(cj["reposo"])
+        cuerpos = {k: (np.array(cj[k]), cu.pelvis(cj[k])) for k in ("reposo", "trabajo")}
+        for k, (q, (p, qt)) in cuerpos.items():
+            print(f"  cuerpo {k} ({cj.get('fuente', '?')}): pelvis ({p[0] * 1000:+.0f}, {p[1] * 1000:+.0f}) mm, a "
+                  f"{p[2]:.3f} m, roll / pitch {np.round(CU.rpy(CU._mat(qt))[:2], 2)} grados; cintura "
+                  f"{np.round(np.degrees(q[12:15]), 2)}; desacuerdo de los pies {CU.Cuerpo.desacuerdo(cu, q)[0] * 1000:.1f} mm")
+        C.poner_cuerpo(*cuerpos["trabajo"])
     r = C.evaluar(col["distancia"], col["inclinacion"], lateral=col["lateral"], altura=max(0.0, col["altura"]),
                   giro=col["giro"])
     if not r["ok"]:
@@ -119,6 +154,11 @@ def main():
     qadr = np.array([m.joint(n).qposadr[0] for n in JUNTAS])
     q_modelo = C.E["q0"][qadr].copy()
     q_robot = np.array(med["q"])[g1.ARM_SDK]
+    inicio_politica = None
+    if cuerpos:                     # con la politica: el inicio, su pose de reposo; el robot, el reposo medido
+        rp = json.load(open(os.path.join(CU.POLITICA, "data", "pose_reposo.json")))
+        inicio_politica = np.array([dict(zip(rp["joints"], rp["reference"]))[n] for n in JUNTAS])
+        q_modelo, q_robot = inicio_politica.copy(), cuerpos["reposo"][0][g1.ARM_SDK]
 
     espera = q_modelo.copy()
     for lado in LADO:
@@ -129,15 +169,38 @@ def main():
     for lado in ("der", "izq"):
         if lado == "izq":
             pecho[LADO["izq"]] = pecho[LADO["der"]] * ESPEJO
+        elif cuerpos:               # con la politica: desde el reposo, la IK puede acabar con el codo en el torso
+            pecho[LADO["der"]] = PECHO_SEMILLA
         d.qpos[qadr] = espera
         mujoco.mj_kinematics(m, d)
         sobre = d.site(SITIO[lado]).xpos.copy()
-        pecho, e1 = ik_posicion(m, d, qadr, pecho, lado, np.array([PASO_PECHO[0], sobre[1], PASO_PECHO[1]]))
+        xz = PASO_PECHO_POLITICA if cuerpos else PASO_PECHO
+        pecho, e1 = ik_posicion(m, d, qadr, pecho, lado, np.array([xz[0], sobre[1], xz[1]]))
         paso, e2 = ik_posicion(m, d, qadr, paso, lado, sobre + PASO_ARRIBA)
         if max(e1, e2) > 0.005:
             sys.exit(f"IK de los puntos de paso ({lado}): error {max(e1, e2) * 1000:.0f} mm")
     for lado in LADO:
         espera[LADO[lado]] = T[f"{lado}_centro"]["q_alzada"]
+    subida = []
+    if cuerpos:                     # la mano sube en linea recta del reposo al pecho (IK de cada punto, en orden)
+        C.poner_cuerpo(*cuerpos["reposo"])
+        extremos = {}
+        for q in (q_modelo, pecho):
+            d.qpos[:] = C.E["q0"]
+            d.qpos[qadr] = q
+            mujoco.mj_kinematics(m, d)
+            for lado in LADO:
+                extremos.setdefault(lado, []).append(d.site(SITIO[lado]).xpos.copy())
+        q = q_modelo.copy()
+        for k in range(1, SUBIDA + 1):
+            for lado in LADO:
+                p0, p1 = extremos[lado]
+                afuera = np.array([0.0, np.sign(p0[1]) * SUBIDA_AFUERA * np.sin(np.pi * k / (SUBIDA + 1)), 0.0])
+                q, e = ik_posicion(m, d, qadr, q, lado, p0 + (p1 - p0) * k / (SUBIDA + 1) + afuera)
+                if e > 0.005:
+                    sys.exit(f"IK de la subida ({lado}, punto {k}): error {e * 1000:.0f} mm")
+            subida.append(q.copy())
+        C.poner_cuerpo(*cuerpos["trabajo"])
 
     malos = []
     desplazamientos = {"sin mover": np.zeros(3)}
@@ -147,8 +210,14 @@ def main():
         colocar(col, dd)
         print(f"  bongo {nombre_d}:")
         for nombre, inicio in (("robot", q_robot), ("modelo", q_modelo)):
-            for tramo, qa, qb in ((f"inicio ({nombre}) -> pecho", inicio, pecho), ("pecho -> paso", pecho, paso),
-                                  ("paso -> espera", paso, espera)):
+            cadena = [inicio] + subida + [pecho]
+            tramos = [(f"inicio ({nombre}) -> subida 1" if k == 0 else f"subida {k} -> " + (
+                f"subida {k + 1}" if k < len(subida) else "pecho"), cadena[k], cadena[k + 1])
+                for k in range(len(cadena) - 1)] if subida else [(f"inicio ({nombre}) -> pecho", inicio, pecho)]
+            for tramo, qa, qb in tramos + [("pecho -> paso", pecho, paso), ("paso -> espera", paso, espera)]:
+                if cuerpos:                  # hasta el pecho con el cuerpo en reposo; el resto, en trabajo
+                    C.poner_cuerpo(*cuerpos["trabajo" if tramo.startswith(("pecho", "paso")) else "reposo"])
+                    colocar(col, dd)
                 ch = choques_camino(m, d, qadr, qa, qb)
                 print(f"    {tramo}: {ch or 'sin choques'}")
                 if ch:
@@ -173,7 +242,12 @@ def main():
                 colocacion=col, juntas=JUNTAS, lados={k: [v.start, v.stop] for k, v in LADO.items()},
                 alzada_m=C.ALZADA, borde_m=C.BORDE, manos_medidas=os.path.basename(a.manos) if a.manos else None,
                 correccion_manos_mm={k: (v * 1000).tolist() for k, v in correccion.items()},
-                inicio_modelo=q_modelo.tolist(), pecho=pecho.tolist(),
+                inicio_modelo=q_modelo.tolist(), subida=[q.tolist() for q in subida], pecho=pecho.tolist(),
+                interfaz="arm_reference" if cuerpos else "arm_sdk",
+                inicio_politica=None if inicio_politica is None else inicio_politica.tolist(),
+                cuerpo=None if not cuerpos else dict(fuente=cj.get("fuente"), **{
+                    k: dict(q29=q.tolist(), pelvis_pos=p.tolist(), pelvis_quat=qt.tolist())
+                    for k, (q, (p, qt)) in cuerpos.items()}),
                 paso=paso.tolist(), espera=espera.tolist(), manos=manos)
     with open(a.salida, "w") as f:
         json.dump(plan, f, indent=1)

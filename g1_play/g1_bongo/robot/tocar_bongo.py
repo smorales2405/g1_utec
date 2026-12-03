@@ -60,7 +60,10 @@ try:
     import pinocchio as pin
 except ImportError:                                   # en el PC, Pinocchio esta en /opt/openrobots
     sys.path.append("/opt/openrobots/lib/python3.10/site-packages")
-    import pinocchio as pin
+    try:
+        import pinocchio as pin
+    except ImportError:                               # tocar_bongo_politica.py no lo necesita
+        pin = None
 
 TELEOP = os.path.expanduser("~/utec/teleoperacion")
 URDFS = [os.path.join(TELEOP, "modelo", "g1_29dof_with_fake_hands.urdf"),
@@ -131,12 +134,19 @@ class Estado:
 
 
 class Bongo:
+    KPS_IDENTIFICAR = (40.0, 80.0, 120.0)            # kp de hombros y codos en la etapa identificar
+    PREFIJO_REGISTRO = "tocar_bongo"
+    TOQUE, GOLPE = TOQUE, GOLPE
+
     def __init__(self, a, plan):
         from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelPublisher, ChannelSubscriber
         from unitree_sdk2py.idl.unitree_hg.msg.dds_ import LowCmd_, LowState_
         from unitree_sdk2py.idl.default import unitree_hg_msg_dds__LowCmd_
         from unitree_sdk2py.utils.crc import CRC
         self.a, self.plan = a, plan
+        self.hz = HZ
+        if pin is None:
+            sys.exit("falta pinocchio (el par de gravedad de rt/arm_sdk)")
         self.iface = "lo"
         if a.robot:
             self.iface = comprobar_robot_conf()
@@ -247,7 +257,7 @@ class Bongo:
         q = self.q_des.copy()
         golpe = self.golpeando and not self.volviendo
         if golpe and self.a.adelanto > 0 and self.q_des_antes is not None:   # la inversa del filtro del brazo real
-            q[BRAZOS] += self.a.adelanto * (self.q_des[BRAZOS] - self.q_des_antes[BRAZOS]) * HZ
+            q[BRAZOS] += self.a.adelanto * (self.q_des[BRAZOS] - self.q_des_antes[BRAZOS]) * self.hz
         self.q_des_antes = self.q_des.copy()
         # como el teleop: en los brazos, la consigna como mucho a MAX_ERROR (en los golpes, --max-error) de la medida
         delta = q[BRAZOS] - qm[BRAZOS]
@@ -263,20 +273,23 @@ class Bongo:
         if ahora - self._t_reg >= self.dt_registro - 1e-4:
             self._t_reg = ahora
             self.registro.append((ahora, self.fase, self.peso, self.q_des.copy(), qm.copy(), tau29[g1.ARM_SDK].copy()))
-        self.t_sig += 1.0 / HZ
+        self.t_sig += 1.0 / self.hz
         time.sleep(max(0.0, self.t_sig - time.monotonic()))
         if time.monotonic() - self.t_sig > 0.1:                     # si se quedo atras, que no intente recuperar
             self.t_sig = time.monotonic()
 
-    def tramo(self, qb, duracion):
+    def tramo(self, qb, duracion, forma=None):
+        """De la consigna actual a qb en duracion s: suave (coseno, empieza y acaba parado) o, con forma "acelera",
+        s = tau^2 (empieza parado y acaba a la velocidad maxima: para que el golpe llegue rapido al parche)."""
         qa = self.q_des.copy()
-        n = max(1, int(round(duracion * HZ)))
+        n = max(1, int(round(duracion * self.hz)))
         for k in range(1, n + 1):
-            self.q_des = qa + (qb - qa) * suave(k / n)
+            s = (k / n) ** 2 if forma == "acelera" else suave(k / n)
+            self.q_des = qa + (qb - qa) * s
             self.enviar()
 
     def quieto(self, duracion):
-        for _ in range(max(1, int(round(duracion * HZ)))):
+        for _ in range(max(1, int(round(duracion * self.hz)))):
             self.enviar()
 
     def trasladar(self, qb, nombre):
@@ -286,14 +299,15 @@ class Bongo:
         self.tramo(qb, dur)
 
     def poner_kp(self, kp):
-        """kp de hombros y codos (las muñecas no cambian); kd, el de g1.py."""
+        """kp de hombros y codos (las muñecas no cambian); kd, el de g1.py. None: el de g1.py."""
+        kp = g1.KP_ARM_SDK[g1.BRAZOS[0]] if kp is None else kp
         for i in g1.BRAZOS:
             if i not in g1.MUNECAS:
                 self.msg.motor_cmd[i].kp = float(kp)
 
     def rampa_peso(self, destino, duracion):
         p0 = self.peso
-        n = max(1, int(round(duracion * HZ)))
+        n = max(1, int(round(duracion * self.hz)))
         for k in range(1, n + 1):
             self.peso = p0 + (destino - p0) * suave(k / n)
             self.enviar()
@@ -312,7 +326,7 @@ class Bongo:
         qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
         abajo = self.con(base, lado, qc + p.get("pasar", self.a.pasar) * (qc - qa))
         self.fase = f"{lado}_{punto}_baja"
-        self.tramo(abajo, p["bajar"] * self.a.lento)
+        self.tramo(abajo, p["bajar"] * self.a.lento, p.get("forma"))
         self.fase = f"{lado}_{punto}_abajo"
         if "quieto" not in p:                                # en los toques: aviso para la camara
             aviso(f"ABAJO: {lado} {punto}")
@@ -324,14 +338,14 @@ class Bongo:
     def ejecutar(self):
         pl = self.plan
         pecho, paso, espera = np.array(pl["pecho"]), np.array(pl["paso"]), np.array(pl["espera"])
-        for q in (pecho, paso, espera):
+        subida = [np.array(q) for q in pl.get("subida", [])]  # (con la politica) del reposo al pecho en linea recta
+        for q in [pecho, paso, espera] + subida:
             q[:3] = self.inicio[:3]                          # la cintura, donde estaba
         self.pila = [self.inicio.copy()]                      # el camino de vuelta
-        aviso(f"arm_sdk: el peso sube a 1 en {RAMPA_PESO_S:.0f} s; los brazos, quietos en la postura de Regular")
-        self.fase = "peso_sube"
-        self.rampa_peso(1.0, RAMPA_PESO_S)
-        ida = ((pecho, "pecho"),) if self.a.etapa == "identificar" else ((pecho, "pecho"), (paso, "paso"),
-                                                                           (espera, "espera"))
+        self.entrar()
+        ida = tuple((q, f"subida {k + 1}") for k, q in enumerate(subida)) + ((pecho, "pecho"),)
+        if self.a.etapa != "identificar":
+            ida += ((paso, "paso"), (espera, "espera"))
         for q, nombre in ida:
             self.trasladar(q, f"a {nombre}")
             self.pila.append(q.copy())
@@ -351,7 +365,7 @@ class Bongo:
                         self.trasladar(alzada, f"{lado}: alzada del borde")
                         self.pila.append(alzada)
                     aviso(f"toque: mano {NOMBRE[lado]}, {punto}; abajo {self.a.pausa:.1f} s")
-                    self.toque(alzada, lado, punto, TOQUE)
+                    self.toque(alzada, lado, punto, self.TOQUE)
                 self.trasladar(espera, f"{lado}: vuelta a la espera")
                 del self.pila[-1]
             self.fase = "espera"
@@ -369,10 +383,10 @@ class Bongo:
                 alzada = self.con(actual, lado, self.postura(lado, punto, "alzada"))
                 if np.abs(alzada - actual).max() > 1e-9:
                     self.fase = f"{lado}_{punto}_cambio"
-                    self.tramo(alzada, GOLPE["cambio"] * self.a.lento)
+                    self.tramo(alzada, self.GOLPE["cambio"] * self.a.lento)
                     self.pila[-1] = actual = alzada
                 aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}, {punto}")
-                self.toque(alzada, lado, punto, GOLPE)
+                self.toque(alzada, lado, punto, self.GOLPE)
                 resto = periodo - (time.monotonic() - t0)
                 if resto > 0:
                     self.fase = "pausa"
@@ -382,26 +396,37 @@ class Bongo:
             self.pila[-1] = espera.copy()
         self.volver("fin de la etapa")
 
+    def entrar(self):
+        aviso(f"arm_sdk: el peso sube a 1 en {RAMPA_PESO_S:.0f} s; los brazos, quietos en la postura de Regular")
+        self.fase = "peso_sube"
+        self.rampa_peso(1.0, RAMPA_PESO_S)
+
+    def salir(self):
+        aviso(f"arm_sdk: el peso baja a 0 en {RAMPA_PESO_S:.0f} s")
+        self.fase = "peso_baja"
+        self.rampa_peso(0.0, RAMPA_PESO_S)
+        self.quieto(0.2)
+
     def identificar(self, base):
         codos, hombros = [6, 13], [3, 10]
         try:
-            for kp in (40.0, 80.0, 120.0):
+            for kp in self.KPS_IDENTIFICAR:
                 self.poner_kp(kp)
-                aviso(f"identificar: kp {kp:.0f} en hombros y codos")
-                self.fase = f"id_kp{kp:.0f}_quieto"
+                aviso(f"identificar: kp {kp:g} en hombros y codos")
+                self.fase = f"id_kp{kp:g}_quieto"
                 self.quieto(1.0)
                 for k, signo in enumerate((-1.0, 1.0)):
                     q = base.copy()
                     q[codos] += np.radians(6.0)
                     q[hombros] += signo * np.radians(6.0)
-                    self.fase = f"id_kp{kp:.0f}_ida{k}"
+                    self.fase = f"id_kp{kp:g}_ida{k}"
                     self.tramo(q, 0.2)
                     self.quieto(1.2)
-                    self.fase = f"id_kp{kp:.0f}_vuelta{k}"
+                    self.fase = f"id_kp{kp:g}_vuelta{k}"
                     self.tramo(base, 0.2)
                     self.quieto(1.2)
         finally:
-            self.poner_kp(g1.KP_ARM_SDK[g1.BRAZOS[0]])
+            self.poner_kp(None)
 
     def volver(self, motivo):
         """Por el camino de ida, al reves, hasta la postura del inicio; despues el peso a 0."""
@@ -411,10 +436,7 @@ class Bongo:
             dur = max(np.abs(q - self.q_des).max() / VEL, 0.5 if k == 0 else T_MIN) * self.a.lento
             self.fase = "vuelta"
             self.tramo(q, dur)
-        aviso(f"arm_sdk: el peso baja a 0 en {RAMPA_PESO_S:.0f} s")
-        self.fase = "peso_baja"
-        self.rampa_peso(0.0, RAMPA_PESO_S)
-        self.quieto(0.2)
+        self.salir()
 
     def soltar_ya(self):
         aviso("URGENTE: el peso baja a 0 en 1 s")
@@ -428,9 +450,15 @@ class Bongo:
             for _ in range(10):
                 self.enviar()
 
+    def informe_comprobar(self):
+        q = self.estado.ultimo()[0][g1.ARM_SDK]
+        d = np.degrees(np.abs(q - g1.POSTURA_REGULAR[g1.ARM_SDK]))
+        aviso(f"comprobaciones bien; no se publico nada. Brazos a {d[BRAZOS].max():.1f} grados como mucho de la "
+              f"postura de Regular medida el 2026-12-01; cintura {np.degrees(q[:3]).round(2)} grados")
+
     def guardar(self):
         os.makedirs(os.path.join(AQUI, "logs"), exist_ok=True)
-        ruta = os.path.join(AQUI, "logs", time.strftime(f"tocar_bongo_{self.a.etapa}_%Y%m%d_%H%M%S.csv"))
+        ruta = os.path.join(AQUI, "logs", time.strftime(f"{self.PREFIJO_REGISTRO}_{self.a.etapa}_%Y%m%d_%H%M%S.csv"))
         with open(ruta, "w") as f:
             f.write("t,fase,peso," + ",".join(f"{p}_{n}" for p in ("des", "med", "tau") for n in JUNTAS) + "\n")
             t0 = self.registro[0][0] if self.registro else 0.0
@@ -500,12 +528,13 @@ def main():
     c = plan["colocacion"]
     aviso(f"{'ROBOT' if a.robot else 'SIMULADOR'}, etapa {a.etapa}; plan {os.path.basename(a.plan)} ({plan['fecha']}): "
           f"bongo a {c['distancia']:.3f} m, {c['inclinacion']:+.1f} grados, lateral {c['lateral'] * 100:+.1f} cm")
-    b = Bongo(a, plan)
+    ejecutar_programa(Bongo(a, plan), a)
+
+
+def ejecutar_programa(b, a):
+    """Comprobaciones, la etapa y, pase lo que pase, la vuelta y el registro (tambien tocar_bongo_politica.py)."""
     if not b.preparar():
-        q = b.estado.ultimo()[0][g1.ARM_SDK]
-        d = np.degrees(np.abs(q - g1.POSTURA_REGULAR[g1.ARM_SDK]))
-        aviso(f"comprobaciones bien; no se publico nada. Brazos a {d[BRAZOS].max():.1f} grados como mucho de la "
-              f"postura de Regular medida el 2026-12-01; cintura {np.degrees(q[:3]).round(2)} grados")
+        b.informe_comprobar()
         os._exit(0)
 
     def señal(num, _):

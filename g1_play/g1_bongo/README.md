@@ -17,6 +17,11 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 > inclinado **35° hacia el robot**, con la altura en el mínimo. Así las puntas de los 4 dedos de cada mano alternan
 > entre el centro del parche y su parte baja, casi en el borde. Vale con 0,40–0,68 m y 10°–55°.
 >
+> **Con la política de piernas (2026-12-03, §5c):** en Regular el robot empezó a oscilar, así que ahora se sostiene
+> con la política de piernas del laboratorio y los brazos van por `rt/arm_reference`. Con la política el cuerpo se
+> mueve con los brazos (en la espera, la pelvis 6–7 cm atrás y 5–6° más inclinada), así que el bongo va **más cerca:
+> 0,52 m y 33°**. Probado en la simulación con la política (espera, toques y golpes); falta en el robot.
+>
 > **Bongo real medido con la cámara del robot (2026-12-03, §4):** a **0,56 m** y **32°**, 1,5 cm a la izquierda
 > del robot y sin giro, con la altura en el mínimo. Ahí se cumplen las 4 tareas del análisis. Se midió sin marcas:
 > el suelo corrige el montaje de la cámara y los logos de los parches dan sus centros.
@@ -536,6 +541,127 @@ centro y borde): la consigna se adelanta `q + 0,11 dq/dt`, la inversa del filtro
 
 - **Precisión con 0,11:** el centro a 7–12 mm; el borde a 85–86 y 68–70 mm.
 
+
+## 5c. Con la política de piernas (Loco-Split): `robot/tocar_bongo_politica.py`
+
+**Por qué (2026-12-03):** en Regular el robot empezó a oscilar a 2 Hz (la pelvis 0,5° de pico a pico, sobre todo la
+pierna derecha) y siguió después de apagarlo. Se cambió por la política de piernas del laboratorio, ya probada en el
+.152: su paquete de simulación está en `~/Documents/g1_sim_goma_20261203_legs9500_brazos2bc/...` (fuera del repo: el
+código y las políticas no son de este proyecto) y en el robot en `~/utec/g1_split_goma_20261203_legs9500_brazos2bc`.
+Los dos son iguales (mismos `deploy.py`, políticas, pose de reposo y URDF; en `policies.py` solo cambia una ruta). En
+el robot corre `./lanzar.sh brazos` = `deploy.py --arms none --arm_input`: la política mantiene al robot de pie y la
+cintura y los brazos van a lo que se publique en `rt/arm_reference`. Quieto, el robot ya no oscila: la pelvis cabecea
+0,13° de pico a pico (antes 0,52–0,56°) y las piernas 0,01°.
+
+**Qué cambia respecto a `rt/arm_sdk`:**
+
+| | Regular (`tocar_bongo.py`) | Política (`tocar_bongo_politica.py`) |
+|---|---|---|
+| Tópico | `rt/arm_sdk`, con el peso en `motor_cmd[29].q` | `rt/arm_reference`: `q` y `mode = 1` en los motores 12–28 |
+| Par | el programa manda el de gravedad (Pinocchio) | ninguno: lo suma `deploy.py` |
+| Ganancias | kp 80 (muñecas 40), del teleop | las del entrenamiento (kp 60 hombros, 40 codo, 20 muñecas; kd 1,5 / 1 / 0,5); `--kp` / `--kd` de 0,25 a 3 y de 0,2 a 4 veces; la cintura, siempre kp 200 |
+| Frecuencia | 250 Hz | se publica a 100 Hz; `deploy.py` lee a 50 Hz y limita a 3 rad/s |
+| Entrada y salida | el peso sube y baja en 2 s | `deploy.py` mezcla en 1 s desde su pose de reposo; se entra y se sale en esa pose |
+| Si el programa se cae | (sin probar) | a los 0,25 s, `deploy.py` lleva los brazos a su reposo **en línea recta**: desde los parches, las manos pasan por ellos (2–13 mm). Aceptado (opción a, 2026-12-04): el programa siempre sale por los puntos de paso, también con Ctrl-C o si se corta el SSH |
+| Comprobaciones | MAC, CheckMode, FSM 501, nadie en `rt/arm_sdk` | MAC; `deploy.py` corriendo con `--arm_input --arms none` y su registro en `Policies running`; `rt/lowcmd` a ~50 Hz; nadie en `rt/arm_reference`; brazos en el reposo; pelvis a menos de 8° |
+| Parada | Damp con el mando | **select**: amortiguado y el robot cae al arnés |
+
+### Simulación con la política: `sim/sim_politica.py`
+
+Es su simulador (`sim_robot_mujoco.py` con el mismo `deploy.py` y las mismas políticas), sin cambiarlo y con lo mismo
+que su `simular.sh`. La escena se arma desde su modelo del G1 (mismas masas y cinemática que el nuestro, muñeca 5010):
+- las manos de goma chocan con el bongo (en su modelo son solo visuales);
+- el bongo se pone donde se pidió respecto a la pelvis 2 s después de que el robot quede de pie, como en el robot (el
+  bongo se mide con la cámara con el robot ya de pie con la política). Sin masa: el simulador suma todas las masas
+  como peso del robot;
+- escribe cada contacto de una mano con el bongo: duración, fuerza, dónde cayeron las puntas y **a qué velocidad
+  llegaban**.
+
+Necesita `torch`, que el `python3` del sistema no tiene: va en `~/venvs/g1sim` (mujoco 3.3.6, numpy 2.2.6, scipy
+1.15.3, torch CPU, como su `requirements.txt`). Se hizo así, porque el sistema no tiene `ensurepip`:
+`python3 -m venv --without-pip --system-site-packages ~/venvs/g1sim`, después `~/venvs/g1sim/bin/python -m pip install
+-r <paquete>/requirements.txt` y `... install torch --index-url https://download.pytorch.org/whl/cpu`.
+
+### El cuerpo se mueve: `modelo/cuerpo.py`
+
+Con los brazos adelante la política lleva la pelvis **hacia atrás y la inclina**. En la simulación, con las manos en la
+espera (bongo a 0,58 m), la pelvis va 62 mm hacia atrás, baja 4 mm y se inclina 5,3° más (de −2,3° a −7,6°); con el
+plan de cuerpo quieto las puntas quedaban a 138 mm del parche (plan, 60) y 55 mm más cerca del robot. En reposo, además,
+la pelvis está a 0,753 m y 2,3° hacia atrás (en Regular, 0,764 m y 2,4° hacia delante).
+
+`cuerpo.py` calcula la pelvis con la cinemática de las piernas (del modelo de la política) y los pies quietos en el
+suelo. Lo comprobé contra la simulación: en reposo, 0,6 mm y 0,2°; de reposo a espera, −61,9 mm y −5,31° (simulado,
+−61,8 mm y −5,29°). Con eso:
+- `plan_bongo.py --cuerpo cuerpo.json`: `cuerpo.json` trae dos posturas de los 29 motores, `reposo` (brazos en el
+  reposo de la política, cuando se mide el bongo) y `trabajo` (manos en la espera). Las tareas y los caminos cerca del
+  bongo se calculan con la de trabajo; la subida, con la de reposo. El inicio es la pose de reposo de la política;
+- `cuerpo_politica.py` saca `cuerpo.json` del registro de `tocar_bongo_politica.py --etapa espera` (robot o
+  simulación; el registro trae las piernas), o, antes de la primera espera en el robot, `--desde` el de la simulación
+  `--reposo` el `bongo_medido.json` del robot;
+- `colocacion.py --cuerpo`: el barrido de §4 con la postura de trabajo → `resultados/colocacion_politica.json`;
+- `medir_bongo.py --politica` y `medir_manos.py`: la pelvis por las piernas también al medir con la cámara. Si no, en la
+  espera la pelvis se habría supuesto 6 cm más adelante de donde está, y la calibración de las manos saldría con eso.
+
+### Dónde va el bongo con la política
+
+`colocacion.py --cuerpo` (con la postura de trabajo de la simulación a 0,58 m): factibles 190 de 828, por ejemplo con
+30° de 0,34 a 0,56 m y con 35° de 0,36 a 0,58 m. Recomienda **0,44 m y 30°**, pero ese barrido no mira el camino de
+entrada, y con el bongo tan cerca las manos chocan con los tambores al subir:
+- la línea recta en las juntas del reposo al pecho abomba la mano hasta x = 0,24 m a la altura de los tambores, y el
+  tambor grande empieza en x ≈ 0,21 m. Ahora la mano **sube en línea recta** (3 puntos de paso de IK, `subida` en el
+  plan), separándose 3 cm del cuerpo para no rozar las caderas, hasta el pecho, que sube a 1,05 m;
+- así, con 30° y con 35°, de **0,48 a 0,56 m** todo queda libre; a 0,44 m la subida roza el tambor grande (3–7 mm) y a
+  0,40 m el pecho choca.
+
+**Colocación elegida: 0,52 m y 33°** (desde el centro de la pelvis al eje del tubo del stand; unos 38 cm desde la
+punta de los pies). Deja ±4 cm de distancia libres y mantiene la inclinación que ya tiene el bongo (33°): hay que
+acercarlo unos 6 cm.
+
+### Probado en la simulación con la política (0,52 m y 33°)
+
+- **Espera:** dos iteraciones de plan → simulación → postura del cuerpo (`cuerpo_politica.py`). Con la última
+  (`resultados/cuerpo_sim_politica.json`: la pelvis −67 mm y −5,7°), las puntas quedan a 64 mm del parche (plan 60) y a
+  1–3 mm del centro. El seguimiento, a 3,3° como mucho.
+- **Toques** (`--pausa 2`): derecha en el centro a 3 mm y en el borde a 84 mm (objetivo 85); izquierda a 3 y 67 mm
+  (68). Apoyan con 1–2,5 N. Solo tocan los parches.
+- **Golpes** (8, uno cada 2 s, `--lento 1.5 --max-error 0.35`):
+
+  | Golpe | Velocidad al tocar | Fuerza | Dónde |
+  |---|---|---|---|
+  | bajada que frena (coseno, como `tocar_bongo.py`) | 0,15–0,26 m/s | 4–8 N | centro a 5–6 mm; borde 84 / 65 mm |
+  | lo mismo con kp ×2, kd ×1,5 | 0,12–0,28 m/s | 4–10 N | parecido |
+  | **bajada que acelera** (`s = τ²`, por defecto aquí) | **0,18–0,25 m/s en el centro, 0,30–0,32 en el borde** | 5–10 N | centro a 5–6 mm; borde 85 / 66–67 mm |
+  | que acelera, kp ×2, kd ×1,5 | 0,21–0,30 m/s | 6–14 N | centro a 3–5 mm; borde 83–85 / 66 mm |
+  | que acelera, `--lento 1 --tempo 1` | 0,19–0,38 m/s | 3–11 N | borde a 81–82 / 61 mm |
+
+  El golpe con bajada de coseno frena al final: el parche está al 80 % del recorrido, donde la mano ya va a poco
+  más de la mitad de su velocidad. Par máximo 8–10 N·m. El robot no se cae ni da pasos; durante todo, la pelvis va de
+  −8,8° a +1,6° de pitch.
+- **Identificación** (`--etapa identificar`, kp ×1, ×2, ×3): el brazo sigue la consigna con 40–80 ms de retraso y
+  casi sin filtro (τ ≈ 0,01 s). Con `rt/arm_sdk`, el brazo real iba con ~0,1 s de retraso y τ 0,10–0,12 s. Falta
+  medirlo en el robot.
+
+### En el robot (pendiente)
+
+1. Acercar el bongo a ~0,52 m y 33°; medirlo con la cámara (solo lectura): `medir_bongo.py --politica`.
+2. `cuerpo_politica.py --desde resultados/cuerpo_sim_politica.json --reposo resultados/bongo_medido.json` y el plan con
+   ese cuerpo; comprobarlo en la simulación con la colocación medida.
+3. Etapas, con permiso en cada una: identificar (en el pecho, a ≥ 59 mm del bongo), espera con capturas de la cámara
+   (postura del cuerpo real y calibración de las manos; plan otra vez), toques y golpes.
+
+```bash
+cd ~/Documents/g1_utec/g1_play/g1_bongo
+~/venvs/g1sim/bin/python sim/sim_politica.py --distancia 0.52 --inclinacion 33        # terminal 1 (o --medido ...)
+python3 analisis/plan_bongo.py --colocacion 0.52 33 --cuerpo analisis/resultados/cuerpo_sim_politica.json \
+        --salida analisis/resultados/plan_politica_sim.json
+python3 robot/tocar_bongo_politica.py --etapa espera --plan analisis/resultados/plan_politica_sim.json   # terminal 2
+python3 analisis/cuerpo_politica.py robot/logs/tocar_bongo_politica_espera_<fecha>.csv --sim sim.csv --salida c.json
+python3 analisis/colocacion.py --cuerpo analisis/resultados/cuerpo_sim_politica.json    # el barrido (~23 min)
+```
+En el PC2, con la política activa: `~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa
+espera --plan plan_politica.json` (con `tocar_bongo.py`, `g1.py` y el plan al lado; `--comprobar`: solo las
+comprobaciones).
+
 ## 6. Qué hay aquí
 
 ```
@@ -544,6 +670,7 @@ g1_bongo/
 ├── g1.py                       orden de los motores, índices de arm_sdk, ganancias, postura de Regular medida
 ├── modelo/
 │   ├── generar_modelo.py       URDF → g1_manos_goma.xml
+│   ├── cuerpo.py               §5c: la pelvis con la política, por la cinemática de las piernas y los pies quietos
 │   ├── g1_manos_goma.xml       (generado) el G1 .152 fijo en Regular, 17 juntas y 17 motores
 │   ├── escena.xml              robot, bongo, suelo, luz y cámaras
 │   ├── escena.py               carga la escena con el bongo donde se quiera (distancia, lateral, altura,
@@ -565,20 +692,28 @@ g1_bongo/
 │   ├── correccion_manos.py     §5b: media de "mano real - planeada" -> resultados/correccion_manos.json
 │   ├── analizar_golpes.py      §5b: dónde y a qué velocidad llega cada golpe, desde el registro del robot
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
+│   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
-│   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png y
-│                               bongo_medido.json (el bongo real medido)
+│   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
+│                               bongo_medido.json (el bongo real medido) y, con la política (§5c),
+│                               colocacion_politica.json, cuerpo_sim_politica.json y plan_politica_sim.json
 ├── sim/
 │   ├── sim_bongo.py            simulador: MuJoCo + rt/arm_sdk + rt/lowstate + contactos
+│   ├── sim_politica.py         §5c: el simulador de la política (su paquete) con el bongo (~/venvs/g1sim)
 │   ├── prueba_parches.py       golpes en los dos parches (solo simulador)
 │   └── prueba_arm_sdk.py       entrada, golpes a una postura fija y salida (solo simulador)
 └── robot/
     ├── tocar_bongo.py          §5b: toca el bongo por rt/arm_sdk (simulador, o el robot con --robot)
+    ├── tocar_bongo_politica.py §5c: lo mismo por rt/arm_reference, con la política de piernas
     ├── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
     └── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
 ```
 
 ## 7. Pendiente
+
+0. **Con la política (§5c), en el robot:** acercar el bongo a ~0,52 m y 33° y medirlo con `--politica`; plan con el
+   cuerpo de la simulación; etapas identificar, espera (postura real del cuerpo y calibración de las manos), toques y
+   golpes. El primer `cuerpo.json` del robot sale de la simulación: hay que rehacerlo con su registro de la espera.
 
 1. ~~Colocar el bongo real~~ **Hecho el 2026-12-03:** medido con la cámara a 0,56 m y 32° (§4), dentro de la
    zona robusta.

@@ -20,6 +20,9 @@ Pasos, sin marcas (ArUco) ni calibracion previa:
  6. Con --evaluar, las 4 tareas del analisis de colocacion.py (puntas de los dedos en el centro y en el borde de los
     dos parches) en la colocacion medida.
 
+Con --politica (el robot de pie con la politica de piernas, no en Regular): la pelvis donde la ponen las piernas con
+los pies planos en el suelo (modelo/cuerpo.py), en vez de a la altura del modelo con la inclinacion de la IMU; se
+guarda en el json ("cuerpo": "politica"), y medir_manos.py hace lo mismo con la pelvis desde esta postura.
 Escribe analisis/resultados/bongo_medido.json (colocacion y parches en el marco del robot) y medicion_bongo.png (la
 foto con los bordes medidos y el modelo superpuesto).
 """
@@ -60,11 +63,15 @@ def montaje_camara():
     return t
 
 
-def camara_en_mundo(m, d, cap):
-    """Pose (4x4) del marco optico de la profundidad en el mundo de la escena, con el robot como en la captura."""
-    q = np.zeros(4)
-    mujoco.mju_mat2Quat(q, rpy_a_matriz(cap["imu_rpy"][0], cap["imu_rpy"][1], 0.0).ravel())
-    m.body("pelvis").quat[:] = q
+def camara_en_mundo(m, d, cap, pelvis=None):
+    """Pose (4x4) del marco optico de la profundidad en el mundo de la escena, con el robot como en la captura.
+    pelvis: (pos, quat) de la pelvis (con la politica, de modelo/cuerpo.py); si no, inclinada como dice la IMU."""
+    if pelvis is None:
+        q = np.zeros(4)
+        mujoco.mju_mat2Quat(q, rpy_a_matriz(cap["imu_rpy"][0], cap["imu_rpy"][1], 0.0).ravel())
+        m.body("pelvis").quat[:] = q
+    else:
+        m.body("pelvis").pos[:], m.body("pelvis").quat[:] = pelvis
     for i, nombre in enumerate(g1.MOTORES):
         if mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, nombre) >= 0:
             d.qpos[m.jnt_qposadr[m.joint(nombre).id]] = cap["q"][i]
@@ -326,11 +333,19 @@ def main():
     a.add_argument("captura")
     a.add_argument("--sin-suelo", action="store_true", help="no corregir el montaje de la camara con el suelo")
     a.add_argument("--evaluar", action="store_true", help="las 4 tareas de colocacion.py en la colocacion medida")
+    a.add_argument("--politica", action="store_true", help="el robot de pie con la politica: la pelvis por las piernas")
     args = a.parse_args()
     cap = dict(np.load(args.captura))
     m = escena.cargar()
     d = mujoco.MjData(m)
-    t_cam = camara_en_mundo(m, d, cap)
+    pelvis = None
+    if args.politica:
+        import cuerpo
+        pelvis = cuerpo.Cuerpo(cap["q"]).pelvis(cap["q"])
+        r = cuerpo.rpy(cuerpo._mat(pelvis[1]))
+        print(f"con la politica: pelvis por las piernas a {pelvis[0][2]:.3f} m, roll {r[0]:+.2f} pitch {r[1]:+.2f} grados "
+              f"(IMU {np.degrees(cap['imu_rpy'][0]):+.2f} / {np.degrees(cap['imu_rpy'][1]):+.2f})")
+    t_cam = camara_en_mundo(m, d, cap, pelvis)
     p, _ = nube(cap)
     pw = transformar(t_cam, p)
     print(f"captura {os.path.basename(args.captura)}: {len(p)} puntos; camara (URDF) a "
@@ -404,7 +419,8 @@ def main():
                                    borde=objetivos(md, radios[t])[1].tolist(),
                                    centro_profundidad=md["centro_profundidad"].tolist(), radio_profundidad=md["radio"],
                                    planitud_mm=md["planitud_mm"]) for t, md in medidos.items()},
-                  camara=t_cam.tolist(), q=cap["q"].tolist(), imu_rpy=cap["imu_rpy"].tolist())
+                  camara=t_cam.tolist(), q=cap["q"].tolist(), imu_rpy=cap["imu_rpy"].tolist(),
+                  cuerpo="politica" if args.politica else "regular")
     if args.evaluar:
         import colocacion as C
         C.iniciar()

@@ -31,6 +31,9 @@ dice si el golpe sale bien con la dinamica (eso, sim/prueba_parches.py --postura
 
     python3 analisis/colocacion.py [--procesos 16] [--rapido]      -> analisis/resultados/colocacion.json (~15 min)
     python3 analisis/colocacion.py --solo-resumen                   (otra vez el resumen, sin repetir la rejilla)
+    python3 analisis/colocacion.py --cuerpo cuerpo.json             con la politica de piernas: el cuerpo en la
+        postura "trabajo" de cuerpo.json (manos sobre los parches; plan_bongo.py --cuerpo), la distancia desde la pelvis
+        en el reposo (donde se mide el bongo) -> analisis/resultados/colocacion_politica.json
 """
 import argparse, json, os, sys, time, warnings
 from multiprocessing import Pool
@@ -130,8 +133,37 @@ def iniciar():
     E["brazos"] = set(E["manos"]["der"]["geoms"]) | set(E["manos"]["izq"]["geoms"])
 
 
+def iniciar_cuerpo(ruta):
+    """iniciar() y, con cuerpo.json, el cuerpo en su postura de trabajo (la pelvis desde el reposo)."""
+    iniciar()
+    if ruta:
+        import cuerpo
+        cj = json.load(open(ruta))
+        poner_cuerpo(np.array(cj["trabajo"]), cuerpo.Cuerpo(cj["reposo"]).pelvis(cj["trabajo"]))
+
+
 def poner(h, q):
     E["d"].qpos[h["qadr"]] = q
+
+
+def poner_cuerpo(q29, pelvis):
+    """Con la politica de piernas (el cuerpo se mueve con los brazos): la pelvis en pelvis = (pos, quat), de
+    modelo/cuerpo.py, y la cintura y los brazos en q29 (rad, orden de rt/lowstate; la cintura, lo medido, y el brazo
+    que no se resuelve se queda en su postura de q29). Vale para todo lo que sigue en este proceso. Sin esto, Regular."""
+    import cuerpo
+    m = E["m"]
+    cuerpo.poner_pelvis(m, *pelvis)
+    for k, n in enumerate(escena_juntas_17()):
+        E["q0"][m.joint(n).qposadr[0]] = q29[12 + k]
+    E["d"].qpos[:] = E["q0"]
+    mujoco.mj_kinematics(m, E["d"])
+
+
+def escena_juntas_17():
+    """Las 17 juntas de la cintura y los brazos, en el orden de rt/lowstate (motores 12 a 28)."""
+    brazo = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll", "wrist_pitch", "wrist_yaw")
+    return (["waist_yaw_joint", "waist_roll_joint", "waist_pitch_joint"]
+            + [f"{lado}_{j}_joint" for lado in ("left", "right") for j in brazo])
 
 
 def pose_mano(h, q):
@@ -410,12 +442,13 @@ def main():
     ap.add_argument("--rapido", action="store_true", help="rejilla gruesa (pasos de 0.04 m y 10 grados), para probar")
     ap.add_argument("--solo-resumen", action="store_true",
                     help="no repetir la rejilla: resumen y comprobacion lateral desde resultados/colocacion.json")
+    ap.add_argument("--cuerpo", help="cuerpo.json: con la politica de piernas (el cuerpo en su postura de trabajo)")
     a = ap.parse_args()
     global DISTANCIAS, INCLINACIONES
     if a.rapido:
         DISTANCIAS, INCLINACIONES = DISTANCIAS[::2], INCLINACIONES[::2]
     os.makedirs(RESULTADOS, exist_ok=True)
-    ruta = os.path.join(RESULTADOS, "colocacion.json")
+    ruta = os.path.join(RESULTADOS, "colocacion_politica.json" if a.cuerpo else "colocacion.json")
     t0 = time.time()
     if a.solo_resumen:
         datos = json.load(open(ruta))
@@ -424,7 +457,7 @@ def main():
     else:
         print(f"colocacion: {len(DISTANCIAS)} distancias x {len(INCLINACIONES)} inclinaciones, {a.procesos} procesos",
               flush=True)
-        with Pool(a.procesos, initializer=iniciar) as pool:
+        with Pool(a.procesos, initializer=iniciar_cuerpo, initargs=(a.cuerpo,)) as pool:
             filas = [f for fl in pool.imap(fila, INCLINACIONES) for f in fl]
     ok, robusto, margen, rec, por, tol = resumen(filas)
     print(f"  {time.time() - t0:.0f} s; factibles {ok.sum()} de {ok.size}, robustas (+-4 cm y +-10 grados) {robusto.sum()}")
@@ -440,7 +473,7 @@ def main():
         # tolerancia lateral (el bongo desplazado a un lado), con las posturas de la recomendada como semillas
         semillas = {tuple(k.split("_")): v["q"] for k, v in f["tareas"].items()}
         laterales = np.round(np.arange(-0.06, 0.0601, 0.01), 3)
-        with Pool(min(a.procesos, len(laterales)), initializer=iniciar) as pool:
+        with Pool(min(a.procesos, len(laterales)), initializer=iniciar_cuerpo, initargs=(a.cuerpo,)) as pool:
             lat = pool.map(lateral, [(f["distancia"], f["inclinacion"], l, semillas) for l in laterales])
         lat_ok = [l for l, r in zip(laterales, lat) if r["ok"]]
         t = f["tareas"]
@@ -454,6 +487,7 @@ def main():
     json.dump(dict(parametros=dict(BORDE=BORDE, CONO=CONO, HOLGURA=HOLGURA, HOLGURA_PALMA=HOLGURA_PALMA,
                                    ALZADA=ALZADA, TOL_PUNTA=TOL_PUNTA,
                                    TOL_CENTRO=TOL_CENTRO, TOL_PEN=TOL_PEN, altura=0.0, lateral=0.0),
+                   cuerpo=json.load(open(a.cuerpo)) if a.cuerpo else None,
                    distancias=DISTANCIAS.tolist(), inclinaciones=INCLINACIONES.tolist(), recomendada=recomendada,
                    filas=filas), open(ruta, "w"))
     for i, inc in enumerate(INCLINACIONES):

@@ -105,9 +105,19 @@ def main():
     m = escena.cargar()
     d = mujoco.MjData(m)
     q_nominal, quat_nominal = d.qpos.copy(), m.body("pelvis").quat.copy()      # Regular, pelvis de g1.RPY_REGULAR
+    pos_nominal = m.body("pelvis").pos.copy()
     escena.colocar(m, distancia=col["distancia"], lateral=col["lateral"], altura=col["altura"],
                    inclinacion=col["inclinacion"], giro=col["giro"])
-    t_cam = M.camara_en_mundo(m, d, cap)                 # pone tambien la q de la captura en el modelo
+    pelvis = None
+    if med.get("cuerpo") == "politica":                  # con la politica: la pelvis por las piernas, con los pies
+        import cuerpo                                    # donde estaban al medir el bongo
+        pelvis = cuerpo.Cuerpo(med["q"]).pelvis(cap["q"])
+        print(f"con la politica: la pelvis, desde donde se midio el bongo, movida "
+              f"{np.round((pelvis[0] - cuerpo.Cuerpo(med['q']).pelvis(med['q'])[0]) * 1000, 1)} mm")
+    if plan is not None and plan.get("cuerpo"):          # la mano planeada, con el cuerpo de trabajo del plan
+        pos_nominal = np.array(plan["cuerpo"]["trabajo"]["pelvis_pos"])
+        quat_nominal = np.array(plan["cuerpo"]["trabajo"]["pelvis_quat"])
+    t_cam = M.camara_en_mundo(m, d, cap, pelvis)         # pone tambien la q de la captura en el modelo
     p, _ = M.nube(cap)
     pw = M.transformar(t_cam, p)
     sl = M.suelo(pw)
@@ -171,13 +181,13 @@ def main():
               f"t = {rel @ et_m * 1000:+.0f} mm. El parche, en esta captura, a {off_plano * 1000:+.1f} mm del medido")
         if plan is not None and alturas.min() > 0.02:          # en la espera, no tocando
             espera = np.array(plan["espera"])
-            q_act, quat_act = d.qpos.copy(), m.body("pelvis").quat.copy()
-            m.body("pelvis").quat[:] = quat_nominal
+            q_act, quat_act, pos_act = d.qpos.copy(), m.body("pelvis").quat.copy(), m.body("pelvis").pos.copy()
+            m.body("pelvis").quat[:], m.body("pelvis").pos[:] = quat_nominal, pos_nominal
             d.qpos[:] = q_nominal
             d.qpos[[m.joint(n).qposadr[0] for n in plan["juntas"]]] = espera
             mujoco.mj_kinematics(m, d)
             planeadas = d.xpos[b] + geo["centros"] @ d.xmat[b].reshape(3, 3).T
-            m.body("pelvis").quat[:], d.qpos[:] = quat_act, q_act
+            m.body("pelvis").quat[:], m.body("pelvis").pos[:], d.qpos[:] = quat_act, pos_act, q_act
             mujoco.mj_kinematics(m, d)
             dif = (puntas - planeadas).mean(0) - (off_plano if np.isfinite(off_plano) else 0.0) * nm
             resultado[lado].update(real_menos_planeada_mm=(dif * 1000).tolist(), plan=os.path.basename(a.plan))
