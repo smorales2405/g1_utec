@@ -281,11 +281,17 @@ def main():
                     "del camino de la alzada al contacto")
     ap.add_argument("--kp", type=float, default=1.0, help="kp de los brazos, veces el del entrenamiento (0.25-3)")
     ap.add_argument("--kd", type=float, default=1.0, help="kd de los brazos, veces el del entrenamiento (0.2-4)")
+    ap.add_argument("--abajo", type=float, default=None, help="golpes: s que la consigna se queda abajo (x --lento; "
+                    "por defecto 0.10): con el retraso del brazo, mas para que la mano llegue antes de que suba")
     ap.add_argument("--golpe-suave", action="store_true", help="la bajada del golpe frena al final (coseno), como "
                     "en tocar_bongo.py; por defecto acelera hasta el parche")
     a = ap.parse_args()
     if a.golpe_suave:
         BongoPolitica.GOLPE = dict(TB.GOLPE, asentar=0.25)
+    if a.abajo is not None:
+        if not 0.05 <= a.abajo <= 0.5:
+            sys.exit("--abajo de 0.05 a 0.5 s")
+        BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, quieto=a.abajo)
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
     if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= 0.6:

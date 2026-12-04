@@ -10,6 +10,10 @@ parche: r (hacia el robot; el borde de abajo esta en el radio) y t (a lo ancho).
 seguimiento de cada fase. Con --correccion no (en el simulador) no se corrige la mano.
 
     python3 analisis/analizar_golpes.py robot/logs/tocar_bongo_golpes_<fecha>.csv
+
+Con un registro de tocar_bongo_politica.py (trae las piernas): la pelvis de cada muestra sale de las piernas, con
+los pies donde estaban al medir el bongo (modelo/cuerpo.py, el reposo de bongo_medido.json), y la correccion por
+defecto es correccion_manos_politica.json (mano real - modelo con lo medido).
 """
 import argparse, json, os, sys
 import numpy as np
@@ -26,11 +30,13 @@ JUNTAS = [g1.MOTORES[i] for i in g1.ARM_SDK]
 MANOS = {"der": ("right", "grande"), "izq": ("left", "pequeno")}
 
 
-def leer(ruta):
+def leer(ruta, piernas=False):
     filas = [l.strip().split(",") for l in open(ruta).readlines()[1:]]
     t = np.array([float(r[0]) for r in filas])
     fase = np.array([r[1] for r in filas])
     x = np.array([[float(v) for v in r[3:]] for r in filas])
+    if piernas:                     # tocar_bongo_politica.py: las 12 de las piernas al final (o None)
+        return t, fase, x[:, :17], x[:, 17:34], x[:, 34:51], (x[:, 51:63] if x.shape[1] >= 63 else None)
     return t, fase, x[:, :17], x[:, 17:34], x[:, 34:51]
 
 
@@ -54,9 +60,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("registro")
     ap.add_argument("--medido", default=os.path.join(AQUI, "resultados", "bongo_medido.json"))
-    ap.add_argument("--correccion", default=os.path.join(AQUI, "resultados", "correccion_manos.json"))
+    ap.add_argument("--correccion", default=None, help="por defecto correccion_manos.json (Regular) o "
+                    "correccion_manos_politica.json (politica); 'no' en el simulador")
     a = ap.parse_args()
-    t, fase, qd, qm, _ = leer(a.registro)
+    t, fase, qd, qm, _, piernas = leer(a.registro, piernas=True)
+    if a.correccion is None:
+        a.correccion = os.path.join(AQUI, "resultados", "correccion_manos_politica.json" if piernas is not None
+                                    else "correccion_manos.json")
     err = np.degrees(np.abs(qm - qd))[:, 3:]
     print(f"{os.path.basename(a.registro)}: {t[-1]:.1f} s\nmayor error de seguimiento por fase (grados):")
     for nombre in dict.fromkeys(fase):
@@ -73,6 +83,15 @@ def main():
                    inclinacion=col["inclinacion"], giro=col["giro"])
     q0 = d.qpos.copy()
     qadr = np.array([m.joint(n).qposadr[0] for n in JUNTAS])
+    pelvis_de = None
+    if piernas is not None:                      # con la politica: la pelvis de cada muestra, por las piernas
+        import cuerpo
+        cu = cuerpo.Cuerpo(np.array(med["q"]))
+        def pelvis_de(i):
+            q29 = np.zeros(g1.N_MOTORES)
+            q29[g1.PIERNAS], q29[g1.ARM_SDK] = piernas[i], qm[i]
+            cuerpo.poner_pelvis(m, *cu.pelvis(q29))
+        print(f"con la politica: la pelvis por las piernas, con los pies del reposo de {os.path.basename(a.medido)}")
     print("\nbajadas: altura minima de las puntas sobre el parche (negativo: lo empujan), cuando, y donde (r, t)")
     for lado, punto, i0, i1 in bajadas(fase):
         body, tambor = MANOS[lado]
@@ -85,6 +104,8 @@ def main():
         dd = np.array(corr.get(lado, {}).get("desplazamiento_mundo_mm", [0, 0, 0])) / 1000
         mejor, alturas = None, []
         for i in range(i0, i1):
+            if pelvis_de is not None:
+                pelvis_de(i)
             d.qpos[:] = q0
             d.qpos[qadr] = qm[i]
             mujoco.mj_kinematics(m, d)
