@@ -735,6 +735,52 @@ En el PC2, con la política activa: `~/utec/teleoperacion/env_tv/bin/python toca
 espera --plan plan_politica.json` (con `tocar_bongo.py`, `g1.py` y el plan al lado; `--comprobar`: solo las
 comprobaciones).
 
+## 5d. El micrófono del bongo
+
+Un micrófono inalámbrico Hippo en el bongo, con su receptor USB-C conectado al PC2 del .152. Sirve para saber
+**cuándo sonó cada golpe y en qué tambor**; la fuerza de los golpes fuertes no se puede medir.
+
+- **El receptor** aparece como la tarjeta ALSA `WXMH mini` (`CARD=mini`), 48 kHz, 16 bits, dos canales iguales.
+  No hace falta instalar nada en el PC2.
+- **Grabar** (desde la laptop; el WAV queda en `analisis/capturas/audio/`, que no va al repo):
+  ```bash
+  cd ~/Documents/g1_utec/g1_play/g1_bongo/analisis
+  ./grabar_micro.sh 3 prueba            # SEGUNDOS y NOMBRE; empezar al salir ">>> GRABANDO <<<"
+  ```
+  Apaga el control automático de ganancia (viene encendido) y pone la ganancia en 60 (`GANANCIA=`).
+- **Tope del micrófono:** con ganancia 60 los golpes fuertes llegan todos a −29,6 dBFS. Bajar la ganancia del
+  receptor solo baja el volumen del sonido ya recortado, y poner el micrófono más abajo en el stand tampoco lo quitó.
+- **Posición:** en el centro, entre los dos tambores. Si se mueve, grabar otra vez las referencias.
+- **Silencio total (todo ceros):** el micrófono está apagado, sin enlazar con el receptor o silenciado.
+- **No desconectar el adaptador USB `eth0` en caliente:** el kernel se queda esperando
+  (`unregister_netdevice: waiting for eth0`), `lsusb` se cuelga y no se reconocen USB nuevos hasta apagar y encender.
+
+**Clasificar:** `clasificar_golpes.py` compara el espectro de cada golpe (bandas entre 150 y 3000 Hz) con el promedio
+de una grabación de referencia de cada tambor. La confianza va de 0,5 (dudoso) a 1.
+
+```bash
+python3 clasificar_golpes.py --hembra capturas/audio/<ref_grande>.wav --macho capturas/audio/<ref_pequeno>.wav \
+    capturas/audio/<grabacion>.wav --orden HMHMHMHMHM      # H: hembra (grande), M: macho (pequeño)
+python3 clasificar_golpes.py --reproducir                  # la tabla de abajo (necesita los WAV locales)
+```
+
+**Pruebas a mano** (2026-12-03 y 04, con las manos de goma del otro G1, ganancia 60). Cada posición: 6 golpes en la
+hembra, 6 en el macho (los de referencia) y 10 alternados empezando por la hembra:
+
+| Micrófono | Referencias y mezcla (hora del WAV) | Mezcla | Dejando uno fuera |
+|---|---|---|---|
+| En el centro | 215927, 220052, 220127 | 10/10 | 11/12 |
+| Más abajo en el stand | 120556, 120645, 120804 | 9/10 | 9/12 |
+
+- Con las referencias del centro, los golpes grabados abajo salen 13/22: no se transfieren entre posiciones.
+- Una sola banda no basta: la parte de energía en 610–660 Hz separaba los tambores en una posición y en la otra
+  daba todo como hembra.
+- La confianza en la mezcla del centro fue de solo 0,56–0,66.
+- Antes, con ganancia 140 (los fuertes saturaban en 0 dBFS), los golpes quedaron 43–64 dB sobre el ruido de los
+  ventiladores del robot.
+
+**Con el robot tocando** las referencias tienen que ser también golpes del robot: ver el ritmo en §5c.
+
 ## 6. Qué hay aquí
 
 ```
@@ -766,7 +812,9 @@ g1_bongo/
 │   ├── analizar_golpes.py      §5b: dónde y a qué velocidad llega cada golpe, desde el registro del robot
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
 │   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
-│   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py
+│   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
+│   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
+│   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py y audio/
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
 │                               bongo_medido.json (el bongo real medido) y, con la política (§5c),
 │                               colocacion_politica.json, cuerpo_sim_politica.json y plan_politica_sim.json
