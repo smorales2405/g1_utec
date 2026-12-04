@@ -699,17 +699,27 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   de hace 0,1 s, nunca 0,3 s seguidos). Par máximo 9,7 N·m; la pelvis entre −60 y −67 mm y entre −8,3 y −10,2°, sin
   girar. El micrófono (`grabar_micro.sh`, ganancia 60) los registra todos, separados 0,48–0,51 s, a −30 / −35 dBFS:
   al tope del micrófono, como los golpes fuertes a mano.
-- **Qué tambor sonó, por el micrófono:** `clasificar_golpes.py` descarta los golpes a menos de 0,5 s del anterior y
-  aquí detecta 6–7 de 10; con 0,25 s salen los 10. Con las referencias de golpes a mano (micrófono centrado, ganancia
-  60) acierta 9/10 y 8/10, pero con confianza 0,50–0,58, casi al azar, y la regla de 610–660 Hz no separa los
-  tambores. Los golpes del robot llegan al tope del micrófono y suenan distinto: harían falta referencias tocadas por
-  el robot, o alejar el micrófono.
+- **Qué tambor sonó, por el micrófono:** `clasificar_golpes.py` descartaba los golpes a menos de 0,5 s del anterior
+  y aquí detectaba 6–7 de 10. Ahora la separación mínima es 0,4 s (`--separacion`; de 0,35 a 0,45 las pruebas a mano
+  de `--reproducir` dan lo mismo, y con 0,3 un golpe a mano sale doble), y salen los 10. Con las referencias de
+  golpes a mano acierta 9/10 y 8/10, pero con confianza 0,50–0,58, casi al azar. Los golpes del robot llegan al tope
+  del micrófono y suenan distinto.
+- **Referencias tocadas por el robot** (2026-12-04, `--patron GGGGGGGGGG` y `PPPPPPPPPP` con `--periodo 1.0`: los
+  mismos golpes que en el ritmo, cada mano uno por segundo): 10 y 10 golpes, a −30 / −39 dBFS. Antes, el bongo se
+  movió (o se ajustó la rótula) a 0,519 m y 32,9°: se midió y se rehízo el plan, con el cuerpo de la espera del
+  último ritmo. Con estas referencias, dejando uno fuera, 20/20; y en los dos ritmos alternados, grabados con el bongo
+  a 0,549 m y 35,7°, 9/10 y 10/10 (confianza 0,51–0,69):
+  ```bash
+  python3 analisis/clasificar_golpes.py --hembra analisis/capturas/audio/<fecha>_robot_ref_grande_g60.wav \
+      --macho analisis/capturas/audio/<fecha>_robot_ref_pequeno_g60.wav <ritmo>.wav --orden HMHMHMHMHM
+  ```
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
-que gira para el bongo a 0,549 m y 35,7°; con ese plan, la etapa `golpes` (centro y borde) no se ha probado:
+que gira para el bongo a 0,519 m y 32,9°; con ese plan, la etapa `golpes` (centro y borde) no se ha probado:
 ```bash
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
     --lento 1 --golpes 10 --periodo 0.5 --max-error 0.35 --pasar 0.6 --bajar 0.15
+# una sola mano (referencias): --patron GGGGGGGGGG --periodo 1.0   (o PPPPPPPPPP)
 ```
 
 ```bash
@@ -776,8 +786,8 @@ g1_bongo/
 
 0. **Con la política (§5c):** hecho en el robot hasta los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s
    con el golpe que gira (los 10 suenan, al tope del micrófono). Siguiente: el golpe que gira también en el borde
-   (etapa `golpes`), referencias del micrófono tocadas por el robot para saber qué tambor sonó, y, si hace falta más
-   fuerza o tempo, subir `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar la política). Si se relanza la política o se mueve el bongo: medirlo otra vez y comprobarlo respecto a
+   (etapa `golpes`) y, si hace falta más fuerza o tempo, subir `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar
+   la política). Con referencias tocadas por el robot, el micrófono dice qué tambor sonó (19/20 en los ritmos). Si se relanza la política o se mueve el bongo: medirlo otra vez y comprobarlo respecto a
    los pies; la postura de trabajo del cuerpo y la corrección de las manos se rehacen con una espera con capturas.
 
 1. ~~Colocar el bongo real~~ **Hecho el 2026-12-03:** medido con la cámara a 0,56 m y 32° (§4), dentro de la
