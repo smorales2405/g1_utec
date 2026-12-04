@@ -833,6 +833,20 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
 # la cancion entera: sin --hasta (y --temp-max 90 si la lectura de temperatura vuelve a dar valores altos)
 ```
 
+**Todo junto, desde la laptop: `./tocar_cancion.sh`.** Después de encender el robot y dejarlo de pie con la política
+(`./lanzar.sh brazos`, start, grúa, A, cuerda floja): copia el programa y la partitura al PC2 y hace sus
+comprobaciones; mide el bongo con dos capturas (y avisa si no coinciden); hace la espera sin tocar con dos capturas
+para medir el cuerpo y las manos de esa sesión; calcula el plan, lo copia y toca la partitura grabando el micrófono;
+al final dice cuántos golpes sonaron y en qué tambor. Pide [Enter] antes de cada movimiento; con Ctrl-C el programa
+del PC2 vuelve con los brazos por su camino.
+```bash
+cd ~/Documents/g1_utec/g1_play/g1_bongo
+./tocar_cancion.sh                    # todo (unos 6 min)
+./tocar_cancion.sh --hasta 9.6        # solo la intro
+./tocar_cancion.sh --sin-espera       # sin la espera: mas rapido, las manos pueden quedar 1-1,5 cm desviadas
+./tocar_cancion.sh --solo-preparar    # mide y deja el plan en el PC2, sin mover el robot (con --sin-espera)
+```
+
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
 10 / 12 mm del aro (`--borde 0.010 0.012`). Con él se probó el ritmo en el borde; el ritmo en el centro se probó con
@@ -939,6 +953,7 @@ g1_bongo/
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
 │   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
+│   ├── (../tocar_cancion.sh)   §5c: desde la laptop, todo lo de una sesión hasta tocar la partitura
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py y audio/
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
