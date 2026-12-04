@@ -194,7 +194,7 @@ class BongoPolitica(TB.Bongo):
         if self.estado.temp is not None:
             tb = self.estado.temp[15:29]                # los brazos
             self.temp_max = tb if self.temp_max is None else np.maximum(self.temp_max, tb)
-            if tb.max() > TEMP_VUELTA and not self.volviendo:
+            if tb.max() > self.a.temp_max and not self.volviendo:
                 raise TB.Vuelta(f"{g1.MOTORES[15 + int(tb.argmax())]} a {tb.max():.0f} C")
         q = self.q_des.copy()
         if self.golpeando and self.giro_ref is None and self.estado.rpy is not None:   # el primer golpe del ritmo
@@ -238,7 +238,7 @@ class BongoPolitica(TB.Bongo):
         aviso(f"en la pose de reposo: {SALIDA_S:.1f} s y se deja de publicar (deploy.py se queda en su reposo)")
         if self.temp_max is not None:
             aviso(f"temperatura maxima de los brazos: {self.temp_max.max():.0f} C "
-                  f"({g1.MOTORES[15 + int(self.temp_max.argmax())]}); se vuelve a {TEMP_VUELTA} C")
+                  f"({g1.MOTORES[15 + int(self.temp_max.argmax())]}); se vuelve a {self.a.temp_max:g} C")
         if self.giro_ref is not None:
             aviso(f"giro de la pelvis desde el primer golpe: como mucho {np.degrees(self.giro_max):.1f} grados; al acabar "
                   f"{np.degrees(self.giro):+.1f}, la cintura compensaba {np.degrees(self.giro_comp):+.1f}")
@@ -320,6 +320,8 @@ def main():
                     "velocity (mas lento, mas suave)")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
                     "velocity^esto (mas de 1: mas diferencia entre golpes suaves y fuertes)")
+    ap.add_argument("--temp-max", type=float, default=TEMP_VUELTA, help="C: si un motor de los brazos pasa de esto, "
+                    "se vuelve (2026-12-04: el hombro izquierdo leia 72 C sin estar caliente al tacto)")
     ap.add_argument("--compensar-giro", action="store_true", help="ritmo: girar la cintura para compensar el giro de "
                     "la pelvis (en la simulacion, el giro de la pelvis se duplico)")
     ap.add_argument("--subida", choices=("suave", "rebote"), default="suave", help="ritmo: la subida de cada golpe empieza "
@@ -354,6 +356,8 @@ def main():
             BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, **{clave: v})
     if a.subida == "rebote":
         BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, subida="rebote")
+    if not 50 <= a.temp_max <= 95:
+        sys.exit("--temp-max de 50 a 95 C")
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
     pasar_max = 1.0 if a.etapa == "ritmo" else 0.6       # ritmo: golpes cortos (plan --golpe giro), pocos grados

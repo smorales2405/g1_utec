@@ -814,13 +814,23 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   `--dinamica-exp 2` (bajada / `velocity`²) la diferencia sube a +10–11 dB y los golpes suaves quedan casi sin oírse.
   El micrófono acierta el tambor en 57 de 64: fallan golpes suaves del pequeño (las referencias son de golpes fuertes).
 - **Temperatura:** en esos 64 golpes el hombro izquierdo pasó de 60 a 69 °C (y bajó a 61 °C en ~1,5 min). Ahora, si un
-  motor de los brazos pasa de 75 °C, los brazos vuelven (`TEMP_VUELTA`), y al acabar se escribe la temperatura máxima.
+  motor de los brazos pasa de `--temp-max` (75 °C por defecto), los brazos vuelven, y al acabar se escribe la
+  temperatura máxima. Tras reiniciar el robot, una espera sin golpes leyó 72 °C en el mismo hombro, que no estaba
+  caliente al tacto, y la canción entera después, 63 °C: la lectura no parece fiable.
+- **La canción entera en el robot** (2026-12-04, noche; tras reiniciar: bongo a 0,520 m y 33,1°, 1,75 cm a la
+  izquierda; cuerpo y manos medidos en una espera con dos capturas, `resultados/correccion_manos_politica_noche.json`;
+  sitio A, golpe abierto, `--dinamica`, `--temp-max 90`): **suenan los 251 golpes**, en su sitio respecto a la
+  partitura con dispersión de 5,3 ms (como mucho 11,8 ms) y sin deriva en los 126 s; el micrófono acierta el tambor en
+  250 de 251. Los estribillos suenan +4,1 dB (grande) y +5,3 dB (pequeño) más que las estrofas (en el WAV, +1,9), y el
+  grande 0,7 dB menos que el pequeño (en el WAV, 1,7 más). Caen 20 dB en 61–96 ms (en el WAV, 190–369). La pelvis giró
+  como mucho 1,7°; como mucho 18,5° detrás de la consigna.
 
 ```bash
 # en el PC2, con la partitura copiada al lado:
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
     --partitura Am_blancas_simple_119bpm.json --hasta 9.6 --lento 1 --max-error 0.35 --bajar 0.15 --pasar 0.6 \
     --abajo 0 --subida rebote --punto borde --dinamica        # la intro (20 golpes), en el sitio A, con intensidad
+# la cancion entera: sin --hasta (y --temp-max 90 si la lectura de temperatura vuelve a dar valores altos)
 ```
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
@@ -951,9 +961,10 @@ g1_bongo/
 0. **Con la política (§5c):** hecho en el robot: los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s con
    el golpe que gira, en el centro (suenan al tope del micrófono) y en el borde de abajo (suenan los 10). Con
    referencias tocadas por el robot en el centro y en el borde, el micrófono dice qué tambor sonó y dónde (39/40 y
-   40/40). En la simulación, la partitura entera (251 golpes, 126 s) con el golpe abierto. Siguiente: la partitura en
-   el robot por partes, vigilando el giro del cuerpo; afinar el bongo; la intensidad de cada golpe (`velocity`); centro y
-   borde en la misma secuencia y, si hace falta más fuerza o tempo, subir
+   40/40). La partitura entera (251 golpes, 126 s) en el robot: suenan todos, a 5 ms de su tiempo, con intensidad y en
+   el sitio que más resuena. Siguiente: afinar el bongo (para resonar y sonar como el WAV); ajustar el contraste de
+   intensidad y el equilibrio entre tambores; centro y borde en la misma secuencia y, si hace falta más fuerza o tempo,
+   subir
    `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar la política). Si se relanza la política o se mueve el
    bongo: medirlo otra vez y comprobarlo respecto a los pies; el cuerpo y las manos se miden con una espera con
    capturas.

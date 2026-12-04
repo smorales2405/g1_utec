@@ -1,0 +1,70 @@
+{
+ "que": "mano real - modelo con las juntas y el cuerpo medidos (analisis/medir_manos.py)",
+ "manos": {
+  "der": {
+   "desplazamiento_mundo_mm": [
+    -1.5648074594030532,
+    -8.06082420789733,
+    -20.202620608510436
+   ],
+   "desviacion_mm": [
+    0.6074418589982982,
+    0.020192503502478587,
+    0.9217398624582476
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_s5_1.npz",
+     "plan": "plan_p31.json",
+     "mm": [
+      -0.957365600404755,
+      -8.040631704394851,
+      -21.124360470968682
+     ]
+    },
+    {
+     "captura": "captura_espera_s5_2.npz",
+     "plan": "plan_p31.json",
+     "mm": [
+      -2.1722493184013514,
+      -8.081016711399808,
+      -19.280880746052187
+     ]
+    }
+   ]
+  },
+  "izq": {
+   "desplazamiento_mundo_mm": [
+    -0.2886952385925345,
+    -4.559655450616749,
+    -21.784098737843014
+   ],
+   "desviacion_mm": [
+    0.8597225036726786,
+    0.041381065002308315,
+    0.9086922063648508
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_s5_1.npz",
+     "plan": "plan_p31.json",
+     "mm": [
+      0.5710272650801441,
+      -4.601036515619057,
+      -22.692790944207864
+     ]
+    },
+    {
+     "captura": "captura_espera_s5_2.npz",
+     "plan": "plan_p31.json",
+     "mm": [
+      -1.148417742265213,
+      -4.518274385614441,
+      -20.875406531478163
+     ]
+    }
+   ]
+  }
+ },
+ "nota": "espera con 2 capturas tras reiniciar el robot (2026-12-04, noche): real - modelo con las juntas y el cuerpo medidos"
+}
