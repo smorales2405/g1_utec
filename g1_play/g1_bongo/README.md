@@ -926,6 +926,7 @@ hembra, 6 en el macho (los de referencia) y 10 alternados empezando por la hembr
 ```
 g1_bongo/
 ├── README.md
+├── tocar_cancion.sh           §5c: desde la laptop, todo lo de una sesión hasta tocar la partitura
 ├── g1.py                       orden de los motores, índices de arm_sdk, ganancias, postura de Regular medida
 ├── modelo/
 │   ├── generar_modelo.py       URDF → g1_manos_goma.xml
@@ -953,7 +954,6 @@ g1_bongo/
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
 │   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
-│   ├── (../tocar_cancion.sh)   §5c: desde la laptop, todo lo de una sesión hasta tocar la partitura
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py y audio/
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
