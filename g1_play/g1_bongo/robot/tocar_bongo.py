@@ -385,6 +385,9 @@ class Bongo:
                     self.fase = f"{lado}_{punto}_cambio"
                     self.tramo(alzada, self.GOLPE["cambio"] * self.a.lento)
                     self.pila[-1] = actual = alzada
+                    if self.GOLPE.get("asentar"):            # que el brazo llegue a la alzada antes de golpear
+                        self.fase = f"{lado}_{punto}_asentar"
+                        self.quieto(self.GOLPE["asentar"] * self.a.lento)
                 aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}, {punto}")
                 self.toque(alzada, lado, punto, self.GOLPE)
                 resto = periodo - (time.monotonic() - t0)

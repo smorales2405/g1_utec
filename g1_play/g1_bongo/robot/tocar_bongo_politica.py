@@ -62,8 +62,10 @@ class EstadoPolitica(TB.Estado):
 class BongoPolitica(TB.Bongo):
     KPS_IDENTIFICAR = (1.0, 2.0, 3.0)                 # veces el kp del entrenamiento, en hombros y codos
     PREFIJO_REGISTRO = "tocar_bongo_politica"
-    GOLPE = dict(TB.GOLPE, forma="acelera")            # la mano llega al parche a su velocidad maxima (--golpe-suave:
-                                                       # como en tocar_bongo.py, que frena al final)
+    GOLPE = dict(TB.GOLPE, forma="acelera", asentar=0.25)
+    """La mano llega al parche a su velocidad maxima (--golpe-suave: como en tocar_bongo.py, que frena al final) y,
+    despues de cambiar de punto, espera 0.25 s (x --lento) en la alzada: con el retraso del brazo real (0.11 s), si no,
+    el golpe empieza con la mano aun moviendose y llega flojo (en la simulacion, a 0.03-0.18 m/s)."""
 
     def __init__(self, a, plan):                      # sin TB.Bongo.__init__: ni rt/arm_sdk ni Pinocchio
         from unitree_sdk2py.core.channel import ChannelFactoryInitialize, ChannelPublisher, ChannelSubscriber
@@ -283,7 +285,7 @@ def main():
                     "en tocar_bongo.py; por defecto acelera hasta el parche")
     a = ap.parse_args()
     if a.golpe_suave:
-        BongoPolitica.GOLPE = dict(TB.GOLPE)
+        BongoPolitica.GOLPE = dict(TB.GOLPE, asentar=0.25)
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
     if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= 0.6:

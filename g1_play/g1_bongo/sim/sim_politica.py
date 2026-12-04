@@ -251,6 +251,8 @@ def main():
     ap.add_argument("--segundos", type=float, default=0.0, help="terminar a los N s (reloj); 0 = con Ctrl-C")
     ap.add_argument("--log", help="registro csv cada 10 ms")
     ap.add_argument("--deploy-log", help="--log de deploy.py (npz)")
+    ap.add_argument("--latencia-ms", type=float, default=20.0, help="retraso de rt/lowcmd a los motores (su simular.sh: "
+                    "20; con 70, el brazo va con el retraso medido en el robot, 0.11 s)")
     a = ap.parse_args()
     if a.medido:
         col = json.load(open(a.medido))["colocacion"]
@@ -285,7 +287,7 @@ def main():
 
     srm.MODELS["goma"] = xml
     srm.SimRobotG1 = crear
-    sys.argv = ["sim_robot_mujoco.py", "--quick_start", "--robot", "goma", "--measured_friction", "--latency_ms", "20",
+    sys.argv = ["sim_robot_mujoco.py", "--quick_start", "--robot", "goma", "--measured_friction", "--latency_ms", f"{a.latencia_ms:g}",
                 "--rest_pose", os.path.join(a.politica, "data", "pose_reposo.json"), "--max_cmd", "0.3", "0.2", "0.3",
                 "--domain", str(a.dominio), "--arms", "none"]
     sys.argv += [] if a.pagina else ["--no_browser"]
