@@ -360,19 +360,26 @@ def main():
     print(f"  suelo con el montaje del URDF: a {sl['altura_bajo_bongo'] * 1000:+.1f} mm de z = 0 bajo el bongo, y su "
           f"normal separada de la vertical {cab:+.2f} grados hacia delante y {alab:+.2f} a la izquierda "
           f"({sl['puntos']} puntos)")
-    cab, alab = angulos_vertical(gravedad(cap, t_cam))
-    comprobaciones["acelerometro_con_urdf"] = dict(cabeceo=cab, alabeo=alab)
-    print(f"  acelerometro de la camara con el montaje del URDF: vertical separada {cab:+.2f} grados hacia delante y "
-          f"{alab:+.2f} a la izquierda")
+    # el acelerometro de la camara solo se compara (a veces la camara no lo da: acel_camara nan, 0 muestras)
+    con_acel = np.ndim(cap["acel_camara"]) == 1 and np.all(np.isfinite(cap["acel_camara"]))
+    if con_acel:
+        cab, alab = angulos_vertical(gravedad(cap, t_cam))
+        comprobaciones["acelerometro_con_urdf"] = dict(cabeceo=cab, alabeo=alab)
+        print(f"  acelerometro de la camara con el montaje del URDF: vertical separada {cab:+.2f} grados hacia delante "
+              f"y {alab:+.2f} a la izquierda")
+    else:
+        print("  acelerometro de la camara: sin datos en esta captura (solo se usaba para comparar)")
     if not args.sin_suelo:
         t_cam, giro_cam, dz = corregir_con_suelo(t_cam, pw, sl)
         pw = transformar(t_cam, p)
-        cab, alab = angulos_vertical(gravedad(cap, t_cam))
         comprobaciones["correccion_suelo"] = dict(giro=giro_cam, dz_mm=dz * 1000)
-        comprobaciones["acelerometro_corregido"] = dict(cabeceo=cab, alabeo=alab)
+        acel = ""
+        if con_acel:
+            cab, alab = angulos_vertical(gravedad(cap, t_cam))
+            comprobaciones["acelerometro_corregido"] = dict(cabeceo=cab, alabeo=alab)
+            acel = f". El acelerometro queda a {cab:+.2f} / {alab:+.2f} grados"
         print(f"  corregido con el suelo: camara girada {giro_cam:.2f} grados y movida {dz * 1000:+.1f} mm en z; ahora "
-              f"mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados hacia abajo. El acelerometro queda a "
-              f"{cab:+.2f} / {alab:+.2f} grados")
+              f"mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados hacia abajo{acel}")
 
     medidos = medir_parches(pw)
     radios = {t: m.geom(f"parche_{t}").size[0] for t in escena.TAMBORES}

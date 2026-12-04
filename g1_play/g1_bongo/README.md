@@ -783,8 +783,16 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   el doble (20°): no está por defecto. Ahora el registro guarda el giro de la pelvis y, si pasa de 20°, se vuelve. En
   el robot, en 10 golpes, giró 0,2–0,4°; en una canción entera aún no se ha medido.
 
+- **La intro en el robot** (20 golpes, golpe abierto, en los centros; 2026-12-04): los 20 suenan y el micrófono acierta
+  el tambor en los 20 (con las cuatro referencias, todos «centro»). Respecto a la partitura, dispersión de 4,6 ms y
+  como mucho 12,9 ms; la derecha suena ~7 ms más tarde que la izquierda. La pelvis giró 0,1°. Pero resuena igual que
+  con el golpe de antes: cae 20 dB en 32–39 ms (en el WAV, 190–369 ms). Los golpes a mano (las manos de goma, a mano)
+  caen 20 dB en 73–152 ms, y los del robot en el borde en 60–76 ms: en este bongo, el centro suena apagado aunque la mano
+  rebote. En la simulación, el golpe abierto en el borde: los 20, contacto de 72–90 ms.
+- **La cámara a veces no da el acelerómetro** (`acel_camara` nan): `medir_bongo.py` ya no falla, solo lo comparaba.
+
 ```bash
-# en el PC2, con la partitura copiada al lado (no en el robot todavia):
+# en el PC2, con la partitura copiada al lado:
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
     --partitura Am_blancas_simple_119bpm.json --hasta 9.6 --lento 1 --max-error 0.35 --bajar 0.15 --pasar 0.6 \
     --abajo 0 --subida rebote        # la intro: 20 golpes
