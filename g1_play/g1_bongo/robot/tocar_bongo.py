@@ -14,6 +14,7 @@ Etapas (--etapa), de menos a mas riesgo:
           G): cada golpe dura (bajar + abajo + subir) x --lento, y puede ser mas que --periodo, asi que los de una
           mano se solapan con los de la otra (una baja mientras la otra sube). Entre dos golpes de la misma mano,
           esta se queda quieta en su alzada al menos RITMO_DESCANSO s (con una sola mano, --periodo mas largo).
+          Con --partitura JSON (--desde / --hasta), los golpes de la partitura: cuando, que mano y que tambor.
   identificar  lejos del bongo, en el punto de paso delante del pecho: pequeños escalones (6 grados en 0.2 s) del
           codo y del hombro pitch de los dos brazos con kp 40, 80 y 120, para ver como responde el brazo real a
           rt/arm_sdk (registro a 250 Hz).
@@ -103,6 +104,36 @@ RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera a
                                          # asientan; sin esto, en la simulacion el primer golpe no llego al parche
 
 
+def secuencia_ritmo(a):
+    """Golpes de la etapa ritmo: lista de (t en s desde el primero, mano, intensidad, t en la partitura).
+    Con --partitura, los de un JSON (robots.unitree_g1_bongo, o una lista: time_s, hand RIGHT / LEFT, action HEMBRA /
+    MACHO, velocity) con time_s entre --desde y --hasta; time_s es cuando debe sonar, y como todos los golpes tardan lo
+    mismo en llegar (la misma postura y el mismo golpe en cada mano) se respetan los intervalos entre ellos. Sin
+    --partitura, --patron (o --golpes alternando desde G), uno cada --periodo s."""
+    if getattr(a, "partitura", None):
+        datos = json.load(open(a.partitura))
+        lista = datos["robots"]["unitree_g1_bongo"] if isinstance(datos, dict) else datos
+        sel = []
+        for g in lista:
+            t = float(g["time_s"])
+            if t < a.desde - 1e-9 or (a.hasta is not None and t > a.hasta + 1e-9):
+                continue
+            lado = {"RIGHT": "der", "LEFT": "izq"}.get(str(g.get("hand", "")).upper())
+            tambor = {"HEMBRA": "der", "MACHO": "izq"}.get(str(g.get("action", "")).upper())
+            if lado is None or tambor is None:
+                sys.exit(f"partitura: golpe en {t} s con hand={g.get('hand')} y action={g.get('action')}: se espera "
+                         "RIGHT / LEFT y HEMBRA / MACHO")
+            if lado != tambor:
+                sys.exit(f"partitura: en {t} s la mano {g['hand']} toca el {g['action']}; aqui cada mano toca solo su "
+                         "tambor (derecha HEMBRA, izquierda MACHO)")
+            sel.append((t, lado, float(g.get("velocity", 1.0))))
+        if not sel:
+            sys.exit(f"partitura: ningun golpe con time_s entre {a.desde} y {a.hasta}")
+        sel.sort()
+        return [(t - sel[0][0], lado, v, t) for t, lado, v in sel]
+    return [(k * a.periodo, lado, 1.0, k * a.periodo) for k, lado in enumerate(patron_ritmo(a))]
+
+
 def patron_ritmo(a):
     """Las manos de la etapa ritmo, golpe a golpe: --patron (G / P) o --golpes alternando desde G."""
     patron = (a.patron or "GP" * ((a.golpes + 1) // 2))[:len(a.patron) if a.patron else a.golpes].upper()
@@ -114,15 +145,16 @@ def patron_ritmo(a):
 def comprobar_ritmo(golpe, a):
     """Etapa ritmo: entre dos golpes de la misma mano, el golpe (x --lento) y RITMO_DESCANSO de descanso."""
     dur = (golpe["bajar"] + golpe["quieto"] + golpe["subir"]) * a.lento
-    if not 0.3 <= a.periodo <= 3.0:
+    if not getattr(a, "partitura", None) and not 0.3 <= a.periodo <= 3.0:
         sys.exit("--periodo de 0.3 a 3 s")
-    manos = patron_ritmo(a)
-    for lado in set(manos):
-        k = [i for i, m in enumerate(manos) if m == lado]
-        hueco = min(np.diff(k), default=99) * a.periodo
+    seq = secuencia_ritmo(a)
+    for lado in set(s[1] for s in seq):
+        ts = [s[0] for s in seq if s[1] == lado]
+        hueco = min(np.diff(ts), default=99)
         if dur + RITMO_DESCANSO > hueco + 1e-9:
-            sys.exit(f"ritmo: cada golpe dura {dur:.2f} s y la mano {lado} golpea cada {hueco:.2f} s (hace falta "
-                     f"{dur + RITMO_DESCANSO:.2f}): --periodo mayor, otro --patron o --lento menor")
+            sys.exit(f"ritmo: cada golpe dura {dur:.2f} s y la mano {lado} golpea cada {hueco:.2f} s como poco (hace "
+                     f"falta {dur + RITMO_DESCANSO:.2f}): --periodo mayor, otro --patron o --lento menor")
+    return seq
 
 
 def limitar(q, qm, maximo):
@@ -463,12 +495,18 @@ class Bongo:
             self.pila.append(base.copy())               # y a la vuelta, otra vez por la espera
         self.fase = "espera"
         self.quieto(RITMO_ASENTAR * lento)
-        manos = patron_ritmo(self.a)
-        inicios = [int(round(k * self.a.periodo * hz)) for k in range(len(manos))]
-        aviso(f"ritmo: {len(manos)} golpes en {'los centros' if punto == 'centro' else 'el borde de abajo'}, uno cada "
-              f"{self.a.periodo:g} s, "
-              f"{''.join('G' if m == 'der' else 'P' for m in manos)}; cada golpe {dur:.2f} s (bajar {tb:.2f}, abajo "
-              f"{ta:.2f}, subir {ts:.2f}), --pasar {self.a.pasar:g}")
+        seq = secuencia_ritmo(self.a)
+        manos = [s[1] for s in seq]
+        inicios = [int(round(s[0] * hz)) for s in seq]
+        donde = "los centros" if punto == "centro" else "el borde de abajo"
+        golpe_txt = (f"cada golpe {dur:.2f} s (bajar {tb:.2f}, abajo {ta:.2f}, subir {ts:.2f}"
+                     f"{', rebote' if p.get('subida') == 'rebote' else ''}), --pasar {self.a.pasar:g}")
+        if getattr(self.a, "partitura", None):
+            aviso(f"ritmo: partitura {os.path.basename(self.a.partitura)}, {len(seq)} golpes en {donde}, de "
+                  f"{seq[0][3]:.3f} a {seq[-1][3]:.3f} s de la partitura; {golpe_txt}")
+        else:
+            aviso(f"ritmo: {len(manos)} golpes en {donde}, uno cada {self.a.periodo:g} s, "
+                  f"{''.join('G' if m == 'der' else 'P' for m in manos)}; {golpe_txt}")
         self.golpeando = True
         n_fin = inicios[-1] + int(round((dur + 0.3) * hz))
         for n in range(1, n_fin + 1):
@@ -476,7 +514,8 @@ class Bongo:
             fases = {}
             for k, (n0, lado) in enumerate(zip(inicios, manos)):
                 if n == n0 + 1:
-                    aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}")
+                    aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}" + (f"; partitura {seq[k][3]:.3f} s, velocity "
+                                                                    f"{seq[k][2]:g}" if self.a.partitura else ""))
                 tau = (n - n0) / hz
                 if not 0.0 < tau <= dur:
                     continue
@@ -485,8 +524,10 @@ class Bongo:
                     q7, fases[lado] = alzada[lado] + (abajo[lado] - alzada[lado]) * s, "baja"
                 elif tau <= tb + ta:
                     q7, fases[lado] = abajo[lado], "abajo"
-                else:
-                    q7, fases[lado] = abajo[lado] + (alzada[lado] - abajo[lado]) * suave((tau - tb - ta) / ts), "sube"
+                else:                                    # rebote: sale rapido del parche (para que resuene)
+                    u = (tau - tb - ta) / ts
+                    s = 1.0 - (1.0 - u) ** 2 if p.get("subida") == "rebote" else suave(u)
+                    q7, fases[lado] = abajo[lado] + (alzada[lado] - abajo[lado]) * s, "sube"
                 q = self.con(q, lado, q7)
             golpeando = [l for l, f in fases.items() if f != "sube"] or list(fases)
             self.fase = f"{golpeando[0]}_{punto}_{fases[golpeando[0]]}" if golpeando else "pausa"
@@ -617,6 +658,9 @@ def main():
     ap.add_argument("--patron", help="ritmo: G (derecha, parche grande) y P (izquierda, pequeño), p. ej. GGGG; por "
                     "defecto --golpes alternando desde G")
     ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="ritmo: donde golpean las dos manos")
+    ap.add_argument("--partitura", help="ritmo: JSON con los golpes (robots.unitree_g1_bongo: time_s, hand, action)")
+    ap.add_argument("--desde", type=float, default=0.0, help="ritmo con --partitura: s de la partitura desde")
+    ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=MAX_ERROR, help="rad: la consigna, como mucho a esto de la "

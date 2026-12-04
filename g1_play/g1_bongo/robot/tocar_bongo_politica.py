@@ -40,6 +40,13 @@ HZ = 100.0                     # deploy.py lee a 50 Hz
 ENTRADA_S = 1.5                # deploy.py mezcla la consigna externa en 1 s
 SALIDA_S = 0.5
 INCLINACION_MAX = np.radians(8.0)
+# ritmo: deploy.py solo mantiene el rumbo caminando; de pie, en la simulacion la pelvis giro 11 grados en una cancion de
+# 126 s (los pies de su modelo, 4 esferas sin friccion de giro, resbalan con los golpes; en el robot, 0,2-0,4 grados en
+# 10 golpes). Se registra el giro y, si pasa de GIRO_VUELTA, se vuelve. Con --compensar-giro la cintura gira lo contrario
+# (yaw = -giro desde el primer golpe), pero en la simulacion el giro de la pelvis se duplico (20 grados): no por defecto
+GIRO_COMPENSA_MAX = np.radians(15.0)        # como mucho
+GIRO_TAU = 1.0                              # s: filtro (los golpes balancean la pelvis)
+GIRO_VUELTA = np.radians(20.0)              # si la pelvis gira mas que esto, se vuelve
 PAQUETE_ROBOT = os.path.expanduser("~/utec/g1_split_goma_*")
 # ganancias del entrenamiento de un brazo (hombro pitch, roll, yaw, codo, muñeca roll, pitch, yaw): las de deploy.py
 KP_ENTRENO = np.array([60.0, 60.0, 60.0, 40.0, 20.0, 20.0, 20.0])
@@ -56,7 +63,8 @@ class EstadoPolitica(TB.Estado):
         super().recibir(msg)
         w, x, y, z = msg.imu_state.quaternion            # el simulador no llena imu_state.rpy
         self.rpy = np.array([np.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
-                             np.arcsin(np.clip(2 * (w * y - z * x), -1.0, 1.0)), 0.0])
+                             np.arcsin(np.clip(2 * (w * y - z * x), -1.0, 1.0)),
+                             np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))])
 
 
 class BongoPolitica(TB.Bongo):
@@ -94,6 +102,7 @@ class BongoPolitica(TB.Bongo):
         self.peso = 0.0                                # aqui: 1 mientras se publica (para el registro)
         self.publicando = False
         self.kp_factor, self.kd_factor = a.kp, a.kd
+        self.giro_ref, self.giro, self.giro_comp, self.giro_max = None, 0.0, 0.0, 0.0
 
     # --- comprobaciones ---
     def preparar(self):
@@ -178,6 +187,17 @@ class BongoPolitica(TB.Bongo):
         elif self.urgente:
             raise TB.Urgente()
         q = self.q_des.copy()
+        if self.golpeando and self.giro_ref is None and self.estado.rpy is not None:   # el primer golpe del ritmo
+            self.giro_ref = self.estado.rpy[2]
+        if self.giro_ref is not None:                   # compensar el giro de la pelvis con la cintura
+            self.giro = float(np.angle(np.exp(1j * (self.estado.rpy[2] - self.giro_ref))))
+            self.giro_max = max(self.giro_max, abs(self.giro))
+            if abs(self.giro) > GIRO_VUELTA and not self.volviendo:
+                raise TB.Vuelta(f"la pelvis giro {np.degrees(self.giro):+.0f} grados")
+            objetivo = 0.0 if (self.fase == "salida" or not self.a.compensar_giro) else \
+                -float(np.clip(self.giro, -GIRO_COMPENSA_MAX, GIRO_COMPENSA_MAX))
+            self.giro_comp += (objetivo - self.giro_comp) * min(1.0, 1.0 / (self.hz * GIRO_TAU))
+            q[0] += self.giro_comp
         golpe = self.golpeando and not self.volviendo
         if golpe and self.a.adelanto > 0 and self.q_des_antes is not None:
             q[TB.BRAZOS] += self.a.adelanto * (self.q_des[TB.BRAZOS] - self.q_des_antes[TB.BRAZOS]) * self.hz
@@ -191,7 +211,7 @@ class BongoPolitica(TB.Bongo):
         if ahora - self._t_reg >= self.dt_registro - 1e-4:
             self._t_reg = ahora
             self.registro.append((ahora, self.fase, self.peso, self.q_des.copy(), qm.copy(), tau29[g1.ARM_SDK].copy(),
-                                  q29[g1.PIERNAS].copy()))
+                                  q29[g1.PIERNAS].copy(), self.giro, self.giro_comp))
         self.t_sig += 1.0 / self.hz
         time.sleep(max(0.0, self.t_sig - time.monotonic()))
         if time.monotonic() - self.t_sig > 0.1:
@@ -206,8 +226,11 @@ class BongoPolitica(TB.Bongo):
 
     def salir(self):
         aviso(f"en la pose de reposo: {SALIDA_S:.1f} s y se deja de publicar (deploy.py se queda en su reposo)")
+        if self.giro_ref is not None:
+            aviso(f"giro de la pelvis desde el primer golpe: como mucho {np.degrees(self.giro_max):.1f} grados; al acabar "
+                  f"{np.degrees(self.giro):+.1f}, la cintura compensaba {np.degrees(self.giro_comp):+.1f}")
         self.fase = "salida"
-        self.quieto(SALIDA_S)
+        self.quieto(SALIDA_S if abs(self.giro_comp) < np.radians(1.0) else max(SALIDA_S, 4 * GIRO_TAU))
         self.peso = 0.0
 
     def informe_comprobar(self):
@@ -215,17 +238,19 @@ class BongoPolitica(TB.Bongo):
 
     def guardar(self):
         """Como tocar_bongo.py, y al final de cada fila las 12 juntas de las piernas (med_<pierna>): con ellas,
-        analisis/cuerpo_politica.py saca la postura del cuerpo (reposo y espera)."""
+        analisis/cuerpo_politica.py saca la postura del cuerpo (reposo y espera); despues, en el ritmo, el giro de la
+        pelvis desde el primer golpe y lo que la cintura lo compensa (rad)."""
         os.makedirs(os.path.join(AQUI, "logs"), exist_ok=True)
         ruta = os.path.join(AQUI, "logs", time.strftime(f"{self.PREFIJO_REGISTRO}_{self.a.etapa}_%Y%m%d_%H%M%S.csv"))
         piernas = [g1.MOTORES[i] for i in g1.PIERNAS]
         with open(ruta, "w") as f:
             f.write("t,fase,peso," + ",".join(f"{p}_{n}" for p in ("des", "med", "tau") for n in TB.JUNTAS) + ","
-                    + ",".join(f"med_{n}" for n in piernas) + "\n")
+                    + ",".join(f"med_{n}" for n in piernas) + ",giro_pelvis,giro_cintura\n")
             t0 = self.registro[0][0] if self.registro else 0.0
-            for t, fase, w, qd, qm, tau, qp in self.registro:
-                f.write(f"{t - t0:.3f},{fase},{w:.4f}," + ",".join(f"{x:.5f}" for x in np.r_[qd, qm, tau, qp]) + "\n")
-        err = [np.degrees(np.abs(qm - qd)[TB.BRAZOS].max()) for _, _, w, qd, qm, _, _ in self.registro if w > 0.99]
+            for t, fase, w, qd, qm, tau, qp, gp, gc in self.registro:
+                f.write(f"{t - t0:.3f},{fase},{w:.4f}," + ",".join(f"{x:.5f}" for x in np.r_[qd, qm, tau, qp, gp, gc])
+                        + "\n")
+        err = [np.degrees(np.abs(qm - qd)[TB.BRAZOS].max()) for _, _, w, qd, qm, *_ in self.registro if w > 0.99]
         aviso(f"registro: {ruta}" + (f"; mayor error de seguimiento {max(err):.1f} grados" if err else ""))
 
     def soltar_ya(self):
@@ -275,6 +300,13 @@ def main():
     ap.add_argument("--patron", help="ritmo: G (derecha, parche grande) y P (izquierda, pequeño), p. ej. GGGG; por "
                     "defecto --golpes alternando desde G")
     ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="ritmo: donde golpean las dos manos")
+    ap.add_argument("--partitura", help="ritmo: JSON con los golpes (robots.unitree_g1_bongo: time_s, hand, action)")
+    ap.add_argument("--desde", type=float, default=0.0, help="ritmo con --partitura: s de la partitura desde")
+    ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
+    ap.add_argument("--compensar-giro", action="store_true", help="ritmo: girar la cintura para compensar el giro de "
+                    "la pelvis (en la simulacion, el giro de la pelvis se duplico)")
+    ap.add_argument("--subida", choices=("suave", "rebote"), default="suave", help="ritmo: la subida de cada golpe empieza "
+                    "despacio (suave) o deprisa (rebote: la mano deja antes el parche, para que resuene)")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 100)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=TB.MAX_ERROR, help="rad: la consigna, como mucho a esto de "
@@ -294,8 +326,8 @@ def main():
     if a.golpe_suave:
         BongoPolitica.GOLPE = dict(TB.GOLPE, asentar=0.25)
     if a.abajo is not None:
-        if not 0.05 <= a.abajo <= 0.5:
-            sys.exit("--abajo de 0.05 a 0.5 s")
+        if not 0.0 <= a.abajo <= 0.5:
+            sys.exit("--abajo de 0 a 0.5 s")
         BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, quieto=a.abajo)
     for clave in ("bajar", "subir"):
         v = getattr(a, clave)
@@ -303,6 +335,8 @@ def main():
             if not 0.08 <= v <= 0.6:
                 sys.exit(f"--{clave} de 0.08 a 0.6 s")
             BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, **{clave: v})
+    if a.subida == "rebote":
+        BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, subida="rebote")
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
     pasar_max = 1.0 if a.etapa == "ritmo" else 0.6       # ritmo: golpes cortos (plan --golpe giro), pocos grados

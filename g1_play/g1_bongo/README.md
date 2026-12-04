@@ -752,6 +752,44 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
       --macho $A/20261204_160655_robot_ref_borde_pequeno_g60.wav <grabacion>.wav --orden HMHMHMHMHM
   ```
 
+### Tocar una partitura (2026-12-04, en la simulación)
+
+- **`--partitura` JSON** (etapa `ritmo`, `--desde` / `--hasta` en s de la partitura): los golpes de
+  `robots.unitree_g1_bongo` (`time_s`: cuando debe sonar; `hand` RIGHT / LEFT; `action` HEMBRA / MACHO; `velocity`,
+  que aún no se usa). Cada mano toca solo su tambor. Como todos los golpes tardan lo mismo en llegar, se respetan los
+  intervalos. La partitura de prueba (`~/Documents/G1 Bongos/Am_blancas_simple_119bpm.json`, «Los peces en el río», no
+  está en el repo): 251 golpes alternados, grande y pequeño, cada 0,504 s (119 bpm) durante 126 s; dos intensidades
+  (estrofas 0,76 / 0,64 y estribillos 0,95 / 0,80). Su WAV coincide con el JSON (cada golpe a menos de 0,4 ms).
+- **El sonido del WAV frente al robot** (micrófono del bongo, ganancia 60):
+
+  | | WAV grande / pequeño | Robot, centro | Robot, borde |
+  |---|---|---|---|
+  | Frecuencia más fuerte | 251 / 421 Hz | 305 / 358 Hz | 767 / 688 Hz |
+  | Hasta caer 20 dB | 369 / 190 ms | 44 / 32 ms | 66 / 76 ms |
+
+  El espectro del WAV se parece más a los golpes del robot en el centro que en el borde. Los golpes del robot se
+  apagan antes porque la mano se queda en el parche, y los dos tambores reales suenan más parecidos entre sí que en el
+  WAV (en el WAV, el pequeño ~1,7 veces más agudo).
+- **Golpe abierto** (`--abajo 0 --subida rebote`: la consigna no se queda abajo y la subida empieza deprisa). En la
+  simulación, 10 golpes de la partitura con `--pasar 0.6 --bajar 0.15`: el contacto dura 34–72 ms (mediana 57), en vez
+  de 152–164. Con menos `--pasar` (0,45, 0,3, 0,15), una de las dos manos deja de llegar, y con `--subir 0.2` o
+  `--bajar 0.12` se pierden golpes.
+- **La canción entera en la simulación** (golpe abierto, en los centros): llegan los 251 golpes, alternando, separados
+  0,48–0,53 s; respecto a la partitura, dispersión de 7 ms y como mucho 19 ms, sin deriva en los 126 s; entre las dos
+  manos, 2 ms. Contacto de 14–98 ms, 0,46–1,15 m/s, como mucho 18,9° detrás de la consigna.
+- **Giro del cuerpo:** en la simulación la pelvis giró poco a poco hasta 11° (los pies del modelo, cuatro esferas sin
+  fricción de giro, resbalan con los golpes; `deploy.py` solo mantiene el rumbo caminando), y los golpes acabaron hasta
+  7–8 cm desplazados a lo ancho. Girar la cintura en contra (`--compensar-giro`) mantuvo el torso, pero la pelvis giró
+  el doble (20°): no está por defecto. Ahora el registro guarda el giro de la pelvis y, si pasa de 20°, se vuelve. En
+  el robot, en 10 golpes, giró 0,2–0,4°; en una canción entera aún no se ha medido.
+
+```bash
+# en el PC2, con la partitura copiada al lado (no en el robot todavia):
+~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
+    --partitura Am_blancas_simple_119bpm.json --hasta 9.6 --lento 1 --max-error 0.35 --bajar 0.15 --pasar 0.6 \
+    --abajo 0 --subida rebote        # la intro: 20 golpes
+```
+
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
 10 / 12 mm del aro (`--borde 0.010 0.012`). Con él se probó el ritmo en el borde; el ritmo en el centro se probó con
@@ -880,7 +918,9 @@ g1_bongo/
 0. **Con la política (§5c):** hecho en el robot: los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s con
    el golpe que gira, en el centro (suenan al tope del micrófono) y en el borde de abajo (suenan los 10). Con
    referencias tocadas por el robot en el centro y en el borde, el micrófono dice qué tambor sonó y dónde (39/40 y
-   40/40). Siguiente: centro y borde en la misma secuencia y, si hace falta más fuerza o tempo, subir
+   40/40). En la simulación, la partitura entera (251 golpes, 126 s) con el golpe abierto. Siguiente: la partitura en
+   el robot por partes, vigilando el giro del cuerpo; afinar el bongo; la intensidad de cada golpe (`velocity`); centro y
+   borde en la misma secuencia y, si hace falta más fuerza o tempo, subir
    `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar la política). Si se relanza la política o se mueve el
    bongo: medirlo otra vez y comprobarlo respecto a los pies; el cuerpo y las manos se miden con una espera con
    capturas.
