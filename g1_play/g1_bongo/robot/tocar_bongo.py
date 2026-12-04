@@ -353,7 +353,7 @@ class Bongo:
             self.identificar(pecho)
             self.volver("fin de la etapa")
             return
-        aviso("EN ESPERA: las manos 6 cm sobre el centro de los parches")
+        aviso(f"EN ESPERA: las manos {100 * pl.get('alzada_m', 0.06):.0f} cm sobre el centro de los parches")
         if self.a.etapa == "espera":
             self.fase = "espera"
             self.quieto(self.a.quieto)

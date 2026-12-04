@@ -110,7 +110,7 @@ class BongoPolitica(TB.Bongo):
         if self.n_ref[0] - n0r:
             sys.exit(f"alguien mas publica en rt/arm_reference ({self.n_ref[0] - n0r} mensajes en 1 s): la pagina de "
                      "control del simulador, el ejemplo u otro programa. Paralo antes.")
-        if self.n_cmd[0] - n0c < 40:
+        if self.n_cmd[0] - n0c < 30:                  # deploy.py publica a 50 Hz; en 1 s se cuentan 42-50
             sys.exit(f"rt/lowcmd a {self.n_cmd[0] - n0c} Hz: deploy.py no esta mandando al robot (esperaba ~50)")
         aviso(f"rt/lowcmd a {self.n_cmd[0] - n0c} Hz (deploy.py); nadie en rt/arm_reference")
         q, _, _, _ = self.estado.ultimo()

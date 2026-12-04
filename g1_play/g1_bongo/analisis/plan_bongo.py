@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
     ap.add_argument("--manos", help="manos_medidas.json de analisis/medir_manos.py: corrige cada mano")
     ap.add_argument("--cuerpo", help="cuerpo.json (reposo y trabajo, q29): con la politica de piernas")
+    ap.add_argument("--alzada", type=float, default=None, help="m sobre el parche en la espera y antes de cada golpe "
+                    f"(por defecto {C.ALZADA}); mas, para la primera espera en el robot con la politica")
     ap.add_argument("--colocacion", type=float, nargs=2, metavar=("DISTANCIA", "INCLINACION"),
                     help="en vez de la medida: el bongo ahi (m, grados), centrado y sin giro (para la simulacion)")
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "plan_bongo.json"))
@@ -115,6 +117,10 @@ def main():
           f"{col['lateral'] * 100:+.1f} cm, giro {col['giro']:+.1f}, inclinacion {col['inclinacion']:+.1f}, altura "
           f"{col['altura'] * 1000:+.0f} mm")
 
+    if a.alzada is not None:
+        if not 0.04 <= a.alzada <= 0.20:
+            sys.exit("--alzada de 0.04 a 0.20 m")
+        C.ALZADA = a.alzada
     C.iniciar()
     cuerpos = None
     if a.cuerpo:
