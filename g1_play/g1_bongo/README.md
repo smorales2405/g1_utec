@@ -796,12 +796,31 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   en el centro (32–39 ms), pero lejos del WAV (190–369 ms) y de los golpes a mano (73–152 ms). El golpe abierto no
   alarga el sonido en el robot; lo que cambia es dónde se golpea.
 - **La cámara a veces no da el acelerómetro** (`acel_camara` nan): `medir_bongo.py` ya no falla, solo lo comparaba.
+- **Dónde golpear para que resuene** (intros de 20 golpes, golpe abierto; el bongo, medido otra vez, a 0,525 m y 33,7°):
+
+  | Las puntas, desde el aro (según el modelo) | Grande: cae 20 dB en | Pequeño: cae 20 dB en |
+  |---|---|---|
+  | en el centro | 32 ms | 39 ms |
+  | ~24–28 / 17–18 mm (`--borde 0.010 0.012`) | 58 ms | 59 ms |
+  | **A:** ~22–26 / 27–31 mm (`--borde 0.010 0.020`) | **80 ms** | 54 ms |
+  | **B:** ~34–39 / 45–47 mm (`--borde 0.025 0.034`) | 80 ms | 37 ms |
+
+  El grande resuena más de 22 a 39 mm del aro; el pequeño, de 17 a 31 mm (a 45 mm ya suena como en el centro). El
+  plan del robot es A. El espectro no se parece más al WAV en ningún sitio: para su resonancia haría falta afinar.
+- **La intensidad** (`--dinamica`: cada golpe baja en `--bajar` / `velocity`, y su consigna empieza antes para que
+  suene a su tiempo). En la simulación, la velocidad al tocar sale proporcional a `velocity` (0,63–0,92 m/s). En el
+  robot, en la estrofa 1 y el estribillo 1 (64 golpes): suenan los 64, dispersión de 4,2 ms respecto a la partitura,
+  y en el estribillo el grande suena +2,8 dB y el pequeño +2,2 dB (en el WAV, +1,9 dB los dos). Con
+  `--dinamica-exp 2` (bajada / `velocity`²) la diferencia sube a +10–11 dB y los golpes suaves quedan casi sin oírse.
+  El micrófono acierta el tambor en 57 de 64: fallan golpes suaves del pequeño (las referencias son de golpes fuertes).
+- **Temperatura:** en esos 64 golpes el hombro izquierdo pasó de 60 a 69 °C (y bajó a 61 °C en ~1,5 min). Ahora, si un
+  motor de los brazos pasa de 75 °C, los brazos vuelven (`TEMP_VUELTA`), y al acabar se escribe la temperatura máxima.
 
 ```bash
 # en el PC2, con la partitura copiada al lado:
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
     --partitura Am_blancas_simple_119bpm.json --hasta 9.6 --lento 1 --max-error 0.35 --bajar 0.15 --pasar 0.6 \
-    --abajo 0 --subida rebote        # la intro: 20 golpes
+    --abajo 0 --subida rebote --punto borde --dinamica        # la intro (20 golpes), en el sitio A, con intensidad
 ```
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe

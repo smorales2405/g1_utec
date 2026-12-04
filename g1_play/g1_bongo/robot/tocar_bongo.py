@@ -142,18 +142,38 @@ def patron_ritmo(a):
     return ["der" if c == "G" else "izq" for c in patron]
 
 
+def tiempos_ritmo(golpe, a, seq):
+    """Bajada de cada golpe (s) y cuando empieza su consigna (s desde el primero). Con --dinamica, la bajada es --bajar /
+    velocity^--dinamica-exp (en la simulacion la velocidad al tocar va como 1 / bajada: con 1, va como velocity; en
+    el robot, con 1, el grande sono +2,7 dB en el estribillo y el pequeño igual), y como un golpe mas
+    lento llega mas tarde, su consigna empieza antes: lo que tarda en llegar al parche (la fraccion 1 / (1 + --pasar)
+    del camino) se iguala para todos."""
+    tb = golpe["bajar"] * a.lento
+    gamma = getattr(a, "dinamica_exp", 1.0)
+    bajadas = [tb / max(v, 0.3) ** gamma if getattr(a, "dinamica", False) else tb for _, _, v, _ in seq]
+    s = 1.0 / (1.0 + a.pasar)                                   # donde toca, en la bajada de la consigna
+    frac = np.sqrt(s) if golpe.get("forma") == "acelera" else np.arccos(1.0 - 2.0 * s) / np.pi
+    llegada = [frac * b for b in bajadas]
+    inicios = [t + max(llegada) - l for (t, _, _, _), l in zip(seq, llegada)]
+    return bajadas, inicios
+
+
 def comprobar_ritmo(golpe, a):
     """Etapa ritmo: entre dos golpes de la misma mano, el golpe (x --lento) y RITMO_DESCANSO de descanso."""
-    dur = (golpe["bajar"] + golpe["quieto"] + golpe["subir"]) * a.lento
     if not getattr(a, "partitura", None) and not 0.3 <= a.periodo <= 3.0:
         sys.exit("--periodo de 0.3 a 3 s")
     seq = secuencia_ritmo(a)
+    bajadas, inicios = tiempos_ritmo(golpe, a, seq)
+    if max(bajadas) > 0.6:
+        sys.exit(f"ritmo: con --dinamica la bajada mas lenta seria {max(bajadas):.2f} s (como mucho 0.6)")
     for lado in set(s[1] for s in seq):
-        ts = [s[0] for s in seq if s[1] == lado]
-        hueco = min(np.diff(ts), default=99)
-        if dur + RITMO_DESCANSO > hueco + 1e-9:
-            sys.exit(f"ritmo: cada golpe dura {dur:.2f} s y la mano {lado} golpea cada {hueco:.2f} s como poco (hace "
-                     f"falta {dur + RITMO_DESCANSO:.2f}): --periodo mayor, otro --patron o --lento menor")
+        k = [i for i, s in enumerate(seq) if s[1] == lado]
+        for i, j in zip(k, k[1:]):
+            dur = bajadas[i] + (golpe["quieto"] + golpe["subir"]) * a.lento
+            if inicios[i] + dur + RITMO_DESCANSO > inicios[j] + 1e-9:
+                sys.exit(f"ritmo: el golpe {i + 1} (mano {lado}) dura {dur:.2f} s y el siguiente de esa mano empieza "
+                         f"{inicios[j] - inicios[i]:.2f} s despues (hace falta {dur + RITMO_DESCANSO:.2f}): --periodo "
+                         "mayor, otro --patron o --lento menor")
     return seq
 
 
@@ -481,7 +501,7 @@ class Bongo:
         esta abajo (si no, la que sube), para analisis/analizar_golpes.py."""
         p, lento, hz = self.GOLPE, self.a.lento, self.hz
         tb, ta, ts = p["bajar"] * lento, p["quieto"] * lento, p["subir"] * lento
-        dur = tb + ta + ts
+        dur = tb + ta + ts                              # (con --dinamica, la bajada de cada golpe: tiempos_ritmo)
         punto = self.a.punto
         alzada, abajo = {}, {}
         for lado in LADO:
@@ -497,9 +517,12 @@ class Bongo:
         self.quieto(RITMO_ASENTAR * lento)
         seq = secuencia_ritmo(self.a)
         manos = [s[1] for s in seq]
-        inicios = [int(round(s[0] * hz)) for s in seq]
+        bajadas, t_inicio = tiempos_ritmo(p, self.a, seq)
+        inicios = [int(round(t * hz)) for t in t_inicio]
         donde = "los centros" if punto == "centro" else "el borde de abajo"
-        golpe_txt = (f"cada golpe {dur:.2f} s (bajar {tb:.2f}, abajo {ta:.2f}, subir {ts:.2f}"
+        golpe_txt = (f"cada golpe {dur:.2f} s (bajar {tb:.2f}"
+                     + (f" / velocity: de {min(bajadas):.3f} a {max(bajadas):.3f}" if getattr(self.a, "dinamica", False)
+                        else "") + f", abajo {ta:.2f}, subir {ts:.2f}"
                      f"{', rebote' if p.get('subida') == 'rebote' else ''}), --pasar {self.a.pasar:g}")
         if getattr(self.a, "partitura", None):
             aviso(f"ritmo: partitura {os.path.basename(self.a.partitura)}, {len(seq)} golpes en {donde}, de "
@@ -508,11 +531,13 @@ class Bongo:
             aviso(f"ritmo: {len(manos)} golpes en {donde}, uno cada {self.a.periodo:g} s, "
                   f"{''.join('G' if m == 'der' else 'P' for m in manos)}; {golpe_txt}")
         self.golpeando = True
-        n_fin = inicios[-1] + int(round((dur + 0.3) * hz))
+        n_fin = max(n0 + int(round((b + ta + ts + 0.3) * hz)) for n0, b in zip(inicios, bajadas))
         for n in range(1, n_fin + 1):
             q = base.copy()
             fases = {}
             for k, (n0, lado) in enumerate(zip(inicios, manos)):
+                tb = bajadas[k]
+                dur = tb + ta + ts
                 if n == n0 + 1:
                     aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}" + (f"; partitura {seq[k][3]:.3f} s, velocity "
                                                                     f"{seq[k][2]:g}" if self.a.partitura else ""))
@@ -661,6 +686,10 @@ def main():
     ap.add_argument("--partitura", help="ritmo: JSON con los golpes (robots.unitree_g1_bongo: time_s, hand, action)")
     ap.add_argument("--desde", type=float, default=0.0, help="ritmo con --partitura: s de la partitura desde")
     ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
+    ap.add_argument("--dinamica", action="store_true", help="ritmo con --partitura: cada golpe baja en --bajar / "
+                    "velocity (mas lento, mas suave)")
+    ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
+                    "velocity^esto (mas de 1: mas diferencia entre golpes suaves y fuertes)")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=MAX_ERROR, help="rad: la consigna, como mucho a esto de la "

@@ -47,6 +47,8 @@ INCLINACION_MAX = np.radians(8.0)
 GIRO_COMPENSA_MAX = np.radians(15.0)        # como mucho
 GIRO_TAU = 1.0                              # s: filtro (los golpes balancean la pelvis)
 GIRO_VUELTA = np.radians(20.0)              # si la pelvis gira mas que esto, se vuelve
+TEMP_VUELTA = 75                            # C: si un motor de los brazos pasa de esto, se vuelve (en reposo, tras
+                                            # una tarde de pruebas, el mas caliente estaba a 60)
 PAQUETE_ROBOT = os.path.expanduser("~/utec/g1_split_goma_*")
 # ganancias del entrenamiento de un brazo (hombro pitch, roll, yaw, codo, muñeca roll, pitch, yaw): las de deploy.py
 KP_ENTRENO = np.array([60.0, 60.0, 60.0, 40.0, 20.0, 20.0, 20.0])
@@ -58,9 +60,11 @@ class EstadoPolitica(TB.Estado):
     def __init__(self):
         super().__init__()
         self.rpy = None
+        self.temp = None
 
     def recibir(self, msg):
         super().recibir(msg)
+        self.temp = np.array([np.max(msg.motor_state[i].temperature) for i in range(g1.N_MOTORES)])
         w, x, y, z = msg.imu_state.quaternion            # el simulador no llena imu_state.rpy
         self.rpy = np.array([np.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
                              np.arcsin(np.clip(2 * (w * y - z * x), -1.0, 1.0)),
@@ -103,6 +107,7 @@ class BongoPolitica(TB.Bongo):
         self.publicando = False
         self.kp_factor, self.kd_factor = a.kp, a.kd
         self.giro_ref, self.giro, self.giro_comp, self.giro_max = None, 0.0, 0.0, 0.0
+        self.temp_max = None
 
     # --- comprobaciones ---
     def preparar(self):
@@ -186,6 +191,11 @@ class BongoPolitica(TB.Bongo):
                 self._fuera = None
         elif self.urgente:
             raise TB.Urgente()
+        if self.estado.temp is not None:
+            tb = self.estado.temp[15:29]                # los brazos
+            self.temp_max = tb if self.temp_max is None else np.maximum(self.temp_max, tb)
+            if tb.max() > TEMP_VUELTA and not self.volviendo:
+                raise TB.Vuelta(f"{g1.MOTORES[15 + int(tb.argmax())]} a {tb.max():.0f} C")
         q = self.q_des.copy()
         if self.golpeando and self.giro_ref is None and self.estado.rpy is not None:   # el primer golpe del ritmo
             self.giro_ref = self.estado.rpy[2]
@@ -226,6 +236,9 @@ class BongoPolitica(TB.Bongo):
 
     def salir(self):
         aviso(f"en la pose de reposo: {SALIDA_S:.1f} s y se deja de publicar (deploy.py se queda en su reposo)")
+        if self.temp_max is not None:
+            aviso(f"temperatura maxima de los brazos: {self.temp_max.max():.0f} C "
+                  f"({g1.MOTORES[15 + int(self.temp_max.argmax())]}); se vuelve a {TEMP_VUELTA} C")
         if self.giro_ref is not None:
             aviso(f"giro de la pelvis desde el primer golpe: como mucho {np.degrees(self.giro_max):.1f} grados; al acabar "
                   f"{np.degrees(self.giro):+.1f}, la cintura compensaba {np.degrees(self.giro_comp):+.1f}")
@@ -303,6 +316,10 @@ def main():
     ap.add_argument("--partitura", help="ritmo: JSON con los golpes (robots.unitree_g1_bongo: time_s, hand, action)")
     ap.add_argument("--desde", type=float, default=0.0, help="ritmo con --partitura: s de la partitura desde")
     ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
+    ap.add_argument("--dinamica", action="store_true", help="ritmo con --partitura: cada golpe baja en --bajar / "
+                    "velocity (mas lento, mas suave)")
+    ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
+                    "velocity^esto (mas de 1: mas diferencia entre golpes suaves y fuertes)")
     ap.add_argument("--compensar-giro", action="store_true", help="ritmo: girar la cintura para compensar el giro de "
                     "la pelvis (en la simulacion, el giro de la pelvis se duplico)")
     ap.add_argument("--subida", choices=("suave", "rebote"), default="suave", help="ritmo: la subida de cada golpe empieza "
