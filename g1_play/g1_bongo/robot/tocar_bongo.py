@@ -8,7 +8,8 @@ Etapas (--etapa), de menos a mas riesgo:
           quedan --pausa s: derecha centro, derecha borde, izquierda centro, izquierda borde.
   golpes  desde la espera, --golpes golpes alternando derecha centro, izquierda centro, derecha borde, izquierda
           borde..., a --tempo golpes/s como mucho.
-  ritmo   desde la espera, golpes SOLO en los centros, uno cada --periodo s, en el orden de --patron (G: mano
+  ritmo   desde la espera, golpes en los centros (o, con --punto borde, en la parte de abajo de los parches, a
+          20 mm del borde), uno cada --periodo s, en el orden de --patron (G: mano
           derecha en el parche grande, P: izquierda en el pequeño; por defecto --golpes alternando, empezando por
           G): cada golpe dura (bajar + abajo + subir) x --lento, y puede ser mas que --periodo, asi que los de una
           mano se solapan con los de la otra (una baja mientras la otra sube). Entre dos golpes de la misma mano,
@@ -442,28 +443,30 @@ class Bongo:
         self.volver("fin de la etapa")
 
     def ritmo(self, espera):
-        """--golpes golpes en los centros, alternando derecha e izquierda (empieza la derecha), uno cada --periodo s.
+        """Golpes en --punto (centro o borde), en el orden de --patron, uno cada --periodo s.
         Cada golpe, como en la etapa golpes (bajar acelerando si GOLPE lo dice, quieto abajo, subir), en su propio
         reloj: el de una mano empieza mientras la otra todavia sube. La fase del registro es la de la mano que baja o
         esta abajo (si no, la que sube), para analisis/analizar_golpes.py."""
         p, lento, hz = self.GOLPE, self.a.lento, self.hz
         tb, ta, ts = p["bajar"] * lento, p["quieto"] * lento, p["subir"] * lento
         dur = tb + ta + ts
+        punto = self.a.punto
         alzada, abajo = {}, {}
         for lado in LADO:
-            qa, qc = self.postura(lado, "centro", "alzada"), self.postura(lado, "centro", "q")
+            qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
             alzada[lado], abajo[lado] = qa, qc + self.a.pasar * (qc - qa)
         base = espera.copy()
         for lado in LADO:
             base = self.con(base, lado, alzada[lado])
-        if np.abs(base - espera).max() > 1e-6:          # la espera ya es la alzada del centro de las dos manos
-            self.trasladar(base, "a las alzadas del centro")
-            self.pila[-1] = base.copy()
+        if np.abs(base - espera).max() > 1e-6:          # la espera es la alzada del centro de las dos manos
+            self.trasladar(base, f"a las alzadas del {punto}")   # (camino comprobado en el plan: centro <-> borde)
+            self.pila.append(base.copy())               # y a la vuelta, otra vez por la espera
         self.fase = "espera"
         self.quieto(RITMO_ASENTAR * lento)
         manos = patron_ritmo(self.a)
         inicios = [int(round(k * self.a.periodo * hz)) for k in range(len(manos))]
-        aviso(f"ritmo: {len(manos)} golpes en los centros, uno cada {self.a.periodo:g} s, "
+        aviso(f"ritmo: {len(manos)} golpes en {'los centros' if punto == 'centro' else 'el borde de abajo'}, uno cada "
+              f"{self.a.periodo:g} s, "
               f"{''.join('G' if m == 'der' else 'P' for m in manos)}; cada golpe {dur:.2f} s (bajar {tb:.2f}, abajo "
               f"{ta:.2f}, subir {ts:.2f}), --pasar {self.a.pasar:g}")
         self.golpeando = True
@@ -486,7 +489,7 @@ class Bongo:
                     q7, fases[lado] = abajo[lado] + (alzada[lado] - abajo[lado]) * suave((tau - tb - ta) / ts), "sube"
                 q = self.con(q, lado, q7)
             golpeando = [l for l, f in fases.items() if f != "sube"] or list(fases)
-            self.fase = f"{golpeando[0]}_centro_{fases[golpeando[0]]}" if golpeando else "pausa"
+            self.fase = f"{golpeando[0]}_{punto}_{fases[golpeando[0]]}" if golpeando else "pausa"
             self.q_des = q
             self.enviar()
         self.golpeando = False
@@ -613,6 +616,7 @@ def main():
     ap.add_argument("--periodo", type=float, default=0.5, help="ritmo: s entre un golpe y el siguiente")
     ap.add_argument("--patron", help="ritmo: G (derecha, parche grande) y P (izquierda, pequeño), p. ej. GGGG; por "
                     "defecto --golpes alternando desde G")
+    ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="ritmo: donde golpean las dos manos")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=MAX_ERROR, help="rad: la consigna, como mucho a esto de la "

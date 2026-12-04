@@ -1,0 +1,158 @@
+{
+ "que": "mano real - modelo con las juntas y el cuerpo medidos (analisis/medir_manos.py)",
+ "manos": {
+  "der": {
+   "desplazamiento_mundo_mm": [
+    -5.260719501230717,
+    -11.023177550265158,
+    -9.254046320732463
+   ],
+   "desviacion_mm": [
+    4.016123993910731,
+    1.5000077535997727,
+    2.590274570608785
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_alta_1.npz",
+     "plan": "plan_politica_alta.json",
+     "mm": [
+      -0.6632206030760526,
+      -5.086683796278828,
+      -11.038158893690444
+     ]
+    },
+    {
+     "captura": "captura_espera_alta_2.npz",
+     "plan": "plan_politica_alta.json",
+     "mm": [
+      -1.2588767602900022,
+      -4.754458887746857,
+      -11.813359701768439
+     ]
+    },
+    {
+     "captura": "captura_toqueP_der_borde.npz",
+     "plan": null,
+     "mm": [
+      -12.558339764072471,
+      -2.9366693899641825,
+      -6.810172628805169
+     ]
+    },
+    {
+     "captura": "captura_toqueP_der_centro.npz",
+     "plan": null,
+     "mm": [
+      -7.689942719367866,
+      -3.8969531291942228,
+      -12.342329210674713
+     ]
+    },
+    {
+     "captura": "captura_toqueP_izq_borde.npz",
+     "plan": "plan_politica.json",
+     "mm": [
+      -6.391460435019749,
+      -7.77244429128127,
+      -5.409198767658388
+     ]
+    },
+    {
+     "captura": "captura_toqueP_izq_centro.npz",
+     "plan": "plan_politica.json",
+     "mm": [
+      -6.212856116115519,
+      -5.521540842082835,
+      -8.713946465736655
+     ]
+    }
+   ],
+   "sesion_2026_12_04_tarde": {
+    "puntas_r_mm": -0.6381299255134337,
+    "puntas_t_mm": 6.019276988549826,
+    "capturas": [
+     "captura_espera_s4_1.npz",
+     "captura_espera_s4_2.npz"
+    ]
+   }
+  },
+  "izq": {
+   "desplazamiento_mundo_mm": [
+    -12.784088491803079,
+    6.268388799891249,
+    -16.653791103254072
+   ],
+   "desviacion_mm": [
+    4.015077784785773,
+    2.1883538057165848,
+    1.860768377666666
+   ],
+   "medidas": [
+    {
+     "captura": "captura_espera_alta_1.npz",
+     "plan": "plan_politica_alta.json",
+     "mm": [
+      -0.6200570279364244,
+      1.4406528675147587,
+      -12.653861294773355
+     ]
+    },
+    {
+     "captura": "captura_espera_alta_2.npz",
+     "plan": "plan_politica_alta.json",
+     "mm": [
+      -1.0715666967192643,
+      1.6613150867569542,
+      -13.192441775248398
+     ]
+    },
+    {
+     "captura": "captura_toqueP_der_borde.npz",
+     "plan": "plan_politica.json",
+     "mm": [
+      -4.185365670709755,
+      2.0685797719577086,
+      -9.982147975559714
+     ]
+    },
+    {
+     "captura": "captura_toqueP_der_centro.npz",
+     "plan": "plan_politica.json",
+     "mm": [
+      -3.9620466279569353,
+      1.4889665257120597,
+      -11.943829100990902
+     ]
+    },
+    {
+     "captura": "captura_toqueP_izq_borde.npz",
+     "plan": null,
+     "mm": [
+      -12.356247645863842,
+      -3.799172595532294,
+      -8.65479099551306
+     ]
+    },
+    {
+     "captura": "captura_toqueP_izq_centro.npz",
+     "plan": null,
+     "mm": [
+      -7.503668957807394,
+      -1.7785385652769605,
+      -14.015943985895332
+     ]
+    }
+   ],
+   "sesion_2026_12_04_tarde": {
+    "puntas_r_mm": 9.44188591660546,
+    "puntas_t_mm": -5.782096012163651,
+    "capturas": [
+     "captura_espera_s4_1.npz",
+     "captura_espera_s4_2.npz"
+    ]
+   }
+  }
+ },
+ "nota": "correccion_manos_politica.json mas, en el plano de cada parche, donde quedaron las puntas en la espera del 2026-12-04 por la tarde (tras relanzar la politica; 2 capturas, la altura no: la camara se corrige distinto en cada captura)"
+}

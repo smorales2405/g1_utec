@@ -274,6 +274,7 @@ def main():
     ap.add_argument("--periodo", type=float, default=0.5, help="ritmo: s entre un golpe y el siguiente")
     ap.add_argument("--patron", help="ritmo: G (derecha, parche grande) y P (izquierda, pequeño), p. ej. GGGG; por "
                     "defecto --golpes alternando desde G")
+    ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="ritmo: donde golpean las dos manos")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 100)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=TB.MAX_ERROR, help="rad: la consigna, como mucho a esto de "
