@@ -739,6 +739,18 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   abajo que antes: según el modelo, a 77–81 mm del centro en el grande (24–28 mm del aro) y a 70–71 en el pequeño
   (17–18 mm del aro); como mucho 16° detrás de la consigna. El micrófono los registra todos, a −32 / −42 dBFS. Con
   las referencias del centro acierta el tambor solo en 7/10: cuanto más cerca del aro, más distinto suena.
+- **Referencias del borde** (con ese plan: `--punto borde --patron GGGGGGGGGG --periodo 1.0`, y `PPPPPPPPPP`): 10 y 10
+  golpes, a −36 / −43 dBFS; dejando uno fuera, 20/20. Con ellas, los dos ritmos del borde salen 10/10 y 10/10
+  (confianza 0,59–0,73), pero los del centro 5/10, al azar: cada juego de referencias sirve solo donde se tocó.
+- **Las cuatro referencias a la vez** (`clasificar_golpes.py` con `--hembra` y `--macho` repetidos; cada referencia
+  tiene su promedio y se dice a cuál se parece cada golpe): en los cuatro ritmos, el tambor en 39/40 (falla el primer
+  golpe de un ritmo del centro) y el sitio, centro o borde, en 40/40; dejando uno fuera, 40/40.
+  ```bash
+  A=analisis/capturas/audio
+  python3 analisis/clasificar_golpes.py --hembra $A/20261204_133518_robot_ref_grande_g60.wav \
+      --hembra $A/20261204_160607_robot_ref_borde_grande_g60.wav --macho $A/20261204_133605_robot_ref_pequeno_g60.wav \
+      --macho $A/20261204_160655_robot_ref_borde_pequeno_g60.wav <grabacion>.wav --orden HMHMHMHMHM
+  ```
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
@@ -786,7 +798,10 @@ Un micrófono inalámbrico Hippo en el bongo, con su receptor USB-C conectado al
   (`unregister_netdevice: waiting for eth0`), `lsusb` se cuelga y no se reconocen USB nuevos hasta apagar y encender.
 
 **Clasificar:** `clasificar_golpes.py` compara el espectro de cada golpe (bandas entre 150 y 3000 Hz) con el promedio
-de una grabación de referencia de cada tambor. La confianza va de 0,5 (dudoso) a 1.
+de una grabación de referencia de cada tambor. La confianza va de 0,5 (dudoso) a 1. Con varias referencias por tambor
+(`--hembra` y `--macho` se repiten), cada una tiene su promedio y se dice a cuál se parece cada golpe: con las del
+robot en el centro y en el borde salen el tambor y el sitio (§5c). Dos golpes tienen que estar al menos a
+`--separacion` (0,4 s) uno del otro.
 
 ```bash
 python3 clasificar_golpes.py --hembra capturas/audio/<ref_grande>.wav --macho capturas/audio/<ref_pequeno>.wav \
@@ -864,8 +879,8 @@ g1_bongo/
 
 0. **Con la política (§5c):** hecho en el robot: los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s con
    el golpe que gira, en el centro (suenan al tope del micrófono) y en el borde de abajo (suenan los 10). Con
-   referencias tocadas por el robot, el micrófono dice qué tambor sonó (19/20 en los ritmos del centro). Siguiente:
-   referencias del borde, centro y borde en la misma secuencia y, si hace falta más fuerza o tempo, subir
+   referencias tocadas por el robot en el centro y en el borde, el micrófono dice qué tambor sonó y dónde (39/40 y
+   40/40). Siguiente: centro y borde en la misma secuencia y, si hace falta más fuerza o tempo, subir
    `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar la política). Si se relanza la política o se mueve el
    bongo: medirlo otra vez y comprobarlo respecto a los pies; el cuerpo y las manos se miden con una espera con
    capturas.

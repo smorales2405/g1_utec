@@ -7,6 +7,10 @@ Las referencias tienen que ser de la MISMA posicion del microfono: entre posicio
 
   python3 clasificar_golpes.py --hembra REF_H.wav --macho REF_M.wav NUEVO.wav [--orden HMHMHM] [--grafica F.png]
                                [--separacion 0.4]
+  python3 clasificar_golpes.py --hembra REF_H_CENTRO.wav --hembra REF_H_BORDE.wav --macho REF_M_CENTRO.wav \
+                               --macho REF_M_BORDE.wav NUEVO.wav
+      con varias referencias por tambor (--hembra y --macho se repiten) (p. ej. golpes en el centro y en el borde), cada una tiene su promedio: el
+      golpe es del tambor de la referencia mas cercana, y se dice cual (asi tambien sale si fue centro o borde).
   python3 clasificar_golpes.py --reproducir     repite las pruebas del 2026-12-03/04 (necesita sus WAV)
 
 Para golpes del robot, usar referencias tocadas por el robot: con las de golpes a mano casi adivina (README §5c y §5d).
@@ -69,33 +73,55 @@ def rasgos(golpe):
     return v - v.mean()
 
 
-def centroides(vectores, etiquetas):
-    return {c: np.mean([v for v, e in zip(vectores, etiquetas) if e == c], axis=0) for c in "HM"}
+def centroides(vectores, etiquetas, grupos=None):
+    """Promedio de cada tambor ('H', 'M') o, con grupos (la referencia de cada golpe), de cada (tambor, grupo)."""
+    claves = etiquetas if grupos is None else list(zip(etiquetas, grupos))
+    return {k: np.mean([v for v, c in zip(vectores, claves) if c == k], axis=0) for k in dict.fromkeys(claves)}
+
+
+def tambor(clave):
+    return clave if isinstance(clave, str) else clave[0]
 
 
 def clasificar(vector, cent):
-    """Tambor mas cercano ('H' o 'M') y confianza entre 0.5 (dudoso) y 1."""
-    d = {c: np.linalg.norm(vector - m) for c, m in cent.items()}
-    c = min(d, key=d.get)
-    otro = "M" if c == "H" else "H"
-    return c, d[otro] / (d[c] + d[otro])
+    """Tambor de la referencia mas cercana ('H' o 'M'), confianza entre 0.5 (dudoso) y 1 (con la referencia mas cercana
+    del otro tambor) y la clave de esa referencia."""
+    d = {k: np.linalg.norm(vector - m) for k, m in cent.items()}
+    k = min(d, key=d.get)
+    otro = min(dd for kk, dd in d.items() if tambor(kk) != tambor(k))
+    return tambor(k), otro / (d[k] + otro), k
+
+
+def nombre_referencia(ruta):
+    """De '20261204_160607_robot_ref_borde_grande_g60.wav', 'robot_ref_borde_grande'."""
+    partes = Path(ruta).stem.split("_")
+    if len(partes) > 2 and partes[0].isdigit() and partes[1].isdigit():
+        partes = partes[2:]
+    if partes and partes[-1].startswith("g") and partes[-1][1:].isdigit():
+        partes = partes[:-1]
+    return "_".join(partes) or Path(ruta).stem
 
 
 def referencias(hembra, macho, umbral, separacion=SEPARACION_S):
-    vectores, etiquetas = [], []
-    for ruta, c in ((hembra, "H"), (macho, "M")):
-        golpes = detectar(ruta, umbral, separacion)
-        if not golpes:
-            sys.exit(f"{ruta}: no se detecto ningun golpe (umbral {umbral} dBFS)")
-        vectores += [rasgos(g) for g in golpes]
-        etiquetas += [c] * len(golpes)
-    return vectores, etiquetas
+    """Rasgos de los golpes de las referencias (una o varias grabaciones por tambor): vectores, tambor y grupo (el
+    nombre de su grabacion) de cada golpe."""
+    vectores, etiquetas, grupos = [], [], []
+    for rutas, c in ((hembra, "H"), (macho, "M")):
+        for ruta in ([rutas] if isinstance(rutas, (str, Path)) else rutas):
+            golpes = detectar(ruta, umbral, separacion)
+            if not golpes:
+                sys.exit(f"{ruta}: no se detecto ningun golpe (umbral {umbral} dBFS)")
+            vectores += [rasgos(g) for g in golpes]
+            etiquetas += [c] * len(golpes)
+            grupos += [nombre_referencia(ruta)] * len(golpes)
+    return vectores, etiquetas, grupos
 
 
-def dejando_uno_fuera(vectores, etiquetas):
+def dejando_uno_fuera(vectores, etiquetas, grupos=None):
     aciertos = 0
     for i, (v, e) in enumerate(zip(vectores, etiquetas)):
-        cent = centroides(vectores[:i] + vectores[i + 1:], etiquetas[:i] + etiquetas[i + 1:])
+        quitar = lambda x: x[:i] + x[i + 1:]
+        cent = centroides(quitar(vectores), quitar(etiquetas), None if grupos is None else quitar(grupos))
         aciertos += clasificar(v, cent)[0] == e
     return aciertos
 
@@ -131,7 +157,7 @@ def reproducir():
     posiciones = {"centro": ("215927", "220052", "220127"), "abajo": ("120556", "120645", "120804")}
     datos = {}
     for nombre, (h, m, x) in posiciones.items():
-        vec, eti = referencias(archivo(h), archivo(m), UMBRAL_DBFS)
+        vec, eti, _ = referencias(archivo(h), archivo(m), UMBRAL_DBFS)
         mezcla = [rasgos(g) for g in detectar(archivo(x))]
         datos[nombre] = (vec, eti, mezcla)
         cent = centroides(vec, eti)
@@ -150,8 +176,10 @@ def reproducir():
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("wav", nargs="?", help="grabacion a clasificar")
-    ap.add_argument("--hembra", help="referencia con golpes solo en la hembra (tambor grande)")
-    ap.add_argument("--macho", help="referencia con golpes solo en el macho (tambor chico)")
+    ap.add_argument("--hembra", action="append", help="referencia con golpes solo en la hembra (tambor grande); se "
+                    "puede repetir")
+    ap.add_argument("--macho", action="append", help="referencia con golpes solo en el macho (tambor chico); se puede "
+                    "repetir")
     ap.add_argument("--orden", help="tambores que debian sonar, p. ej. HMHMHM, para contar aciertos")
     ap.add_argument("--umbral", type=float, default=UMBRAL_DBFS, help="pico minimo de un golpe en dBFS")
     ap.add_argument("--separacion", type=float, default=SEPARACION_S, help="s minimos entre dos golpes")
@@ -165,19 +193,24 @@ def main():
     if not (args.wav and args.hembra and args.macho):
         ap.error("hacen falta --hembra, --macho y la grabacion a clasificar")
 
-    vec, eti = referencias(args.hembra, args.macho, args.umbral, args.separacion)
-    cent = centroides(vec, eti)
+    vec, eti, gru = referencias(args.hembra, args.macho, args.umbral, args.separacion)
+    varias = len(args.hembra) > 1 or len(args.macho) > 1
+    if varias and len(set(gru)) != len(args.hembra) + len(args.macho):
+        sys.exit("con varias referencias, cada grabacion tiene que tener un nombre distinto")
+    cent = centroides(vec, eti, gru if varias else None)
     golpes = detectar(args.wav, args.umbral, args.separacion)
     print(f"referencias: {eti.count('H')} golpes hembra, {eti.count('M')} macho; "
-          f"dejando uno fuera acierta {dejando_uno_fuera(vec, eti)}/{len(vec)}")
+          f"dejando uno fuera acierta {dejando_uno_fuera(vec, eti, gru if varias else None)}/{len(vec)}")
+    if varias:
+        print("  " + ", ".join(f"{g} ({'hembra' if e == 'H' else 'macho'}): {gru.count(g)}" for e, g in dict.fromkeys(zip(eti, gru))))
     print(f"{len(golpes)} golpes en {args.wav}")
     pred = ""
     for g in golpes:
-        c, conf = clasificar(rasgos(g), cent)
+        c, conf, k = clasificar(rasgos(g), cent)
         pred += c
         tope = "  (al tope)" if g["pico"] > TOPE_DBFS else ""
         print(f"  t={g['t']:7.2f} s  {'hembra' if c == 'H' else 'macho ':6s}  confianza {conf:.2f}  "
-              f"pico {g['pico']:6.1f} dBFS{tope}")
+              f"pico {g['pico']:6.1f} dBFS{tope}" + (f"  como {k[1]}" if varias else ""))
     if args.orden:
         orden = args.orden.upper()
         if len(orden) != len(pred):
