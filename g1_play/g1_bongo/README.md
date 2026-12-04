@@ -20,7 +20,8 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 > **Con la política de piernas (2026-12-03, §5c):** en Regular el robot empezó a oscilar, así que ahora se sostiene
 > con la política de piernas del laboratorio y los brazos van por `rt/arm_reference`. Con la política el cuerpo se
 > mueve con los brazos (en la espera, la pelvis 6–7 cm atrás y 5–6° más inclinada), así que el bongo va **más cerca:
-> 0,52 m y 33°**. **En el robot (2026-12-04), los 8 golpes tocan el parche y suenan** (§5c).
+> 0,52 m y 33°**. **En el robot (2026-12-04), los 8 golpes tocan el parche y suenan, y una secuencia de 10 golpes
+> alternados, uno cada 0,5 s, suena entera y fuerte con el golpe que gira** (§5c).
 >
 > **Bongo real medido con la cámara del robot (2026-12-03, §4):** a **0,56 m** y **32°**, 1,5 cm a la izquierda
 > del robot y sin giro, con la altura en el mínimo. Ahí se cumplen las 4 tareas del análisis. Se midió sin marcas:
@@ -674,10 +675,41 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   sí tocaron). El brazo va hasta 35° detrás de la consigna de hace 0,1 s durante el golpe (por encima de 20°, 0,66 s en
   total, nunca 0,3 s seguidos): con golpes más rápidos podría saltar la vuelta por seguimiento.
 
-Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`):
+### Ritmo en el robot (2026-12-04): 10 golpes alternados, uno cada 0,5 s
+
+- **Etapa `ritmo`** (`tocar_bongo.py`, también con la política): `--golpes` golpes solo en los centros, alternando
+  derecha (parche grande, primero) e izquierda, uno cada `--periodo` s. Cada golpe dura más que el periodo, así que
+  se solapan: una mano baja mientras la otra sube. Antes del primero, 1 s quietos en la espera para que se asienten el
+  brazo y el cuerpo. La consigna se limita a `--max-error` de la medida en cada brazo por separado (antes, los dos a
+  la vez: el retraso de uno frenaba al otro).
+- **Primer intento, con el golpe de antes:** se paró tras 2 golpes por seguimiento (el codo izquierdo 32° detrás de
+  su consigna más de 0,3 s). Sonaron, pero flojos: −60 dBFS, cuando a mano llegan a −39 / −30. Con el brazo estirado
+  hacia el bongo, bajar la mano 6 cm **sin girarla** pide ~42° de codo, ~25° de muñeca yaw y ~14° de hombro, y
+  `deploy.py` limita cada junta de `rt/arm_reference` a 3 rad/s (`--arm_speed`): las puntas no pasan de ~0,25 m/s.
+- **Golpe que gira** (`plan_bongo.py --golpe giro`, `colocacion.GOLPE`): la alzada es la postura con el menor
+  movimiento de las juntas que sube las puntas 6 cm; la mano puede girar hasta 35°, y en el contacto la postura es la
+  misma. El golpe pasa a ~10° de codo, ~13° de muñeca yaw y ~5° de hombro, y baja en 0,15 s (`--bajar 0.15`). En la
+  simulación, con el retraso real: 9 de 10 golpes a 0,4–1,0 m/s y 23–32 N (con el golpe de antes, 0,16–0,27 m/s).
+- **El cuerpo de esta sesión:** tras relanzar la política, el reposo cambió (piernas hasta 4°, IMU −1° en vez de
+  −3°), y el bongo quedó a 0,549 m y 35,7°, girado −3°. Con las manos en la espera la pelvis fue −54 mm y −9,8°; el
+  plan con el cuerpo de la sesión anterior suponía −81 mm y −7,1°, y las manos quedaron ~15 mm más altas. El plan
+  del robot se hizo con el cuerpo medido en la espera de ese primer intento (`cuerpo_politica.py <registro> --reposo
+  bongo_medido.json`).
+- **En el robot, dos veces:** los 10 golpes, sin que saltara la vuelta (como mucho 22,6–22,9° detrás de la consigna
+  de hace 0,1 s, nunca 0,3 s seguidos). Par máximo 9,7 N·m; la pelvis entre −60 y −67 mm y entre −8,3 y −10,2°, sin
+  girar. El micrófono (`grabar_micro.sh`, ganancia 60) los registra todos, separados 0,48–0,51 s, a −30 / −35 dBFS:
+  al tope del micrófono, como los golpes fuertes a mano.
+- **Qué tambor sonó, por el micrófono:** `clasificar_golpes.py` descarta los golpes a menos de 0,5 s del anterior y
+  aquí detecta 6–7 de 10; con 0,25 s salen los 10. Con las referencias de golpes a mano (micrófono centrado, ganancia
+  60) acierta 9/10 y 8/10, pero con confianza 0,50–0,58, casi al azar, y la regla de 610–660 Hz no separa los
+  tambores. Los golpes del robot llegan al tope del micrófono y suenan distinto: harían falta referencias tocadas por
+  el robot, o alejar el micrófono.
+
+Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
+que gira para el bongo a 0,549 m y 35,7°; con ese plan, la etapa `golpes` (centro y borde) no se ha probado:
 ```bash
-~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa golpes --plan plan_politica.json \
-    --lento 1 --tempo 0.5 --golpes 8 --max-error 0.35 --pasar 0.6
+~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
+    --lento 1 --golpes 10 --periodo 0.5 --max-error 0.35 --pasar 0.6 --bajar 0.15
 ```
 
 ```bash
@@ -742,9 +774,10 @@ g1_bongo/
 
 ## 7. Pendiente
 
-0. **Con la política (§5c):** hecho en el robot hasta los golpes (8 de 8 suenan). Siguiente: ritmos y tempo más
-   rápidos (vigilar el seguimiento: con el retraso de 0,11 s el brazo va hasta 35° detrás), y la calidad del sonido
-   (el contacto dura ~0,2 s). Si se relanza la política o se mueve el bongo: medirlo otra vez y comprobarlo respecto a
+0. **Con la política (§5c):** hecho en el robot hasta los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s
+   con el golpe que gira (los 10 suenan, al tope del micrófono). Siguiente: el golpe que gira también en el borde
+   (etapa `golpes`), referencias del micrófono tocadas por el robot para saber qué tambor sonó, y, si hace falta más
+   fuerza o tempo, subir `--arm_speed` de `deploy.py` (3 rad/s; hay que relanzar la política). Si se relanza la política o se mueve el bongo: medirlo otra vez y comprobarlo respecto a
    los pies; la postura de trabajo del cuerpo y la corrección de las manos se rehacen con una espera con capturas.
 
 1. ~~Colocar el bongo real~~ **Hecho el 2026-12-03:** medido con la cámara a 0,56 m y 32° (§4), dentro de la

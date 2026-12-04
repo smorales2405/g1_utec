@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
     ap.add_argument("--manos", help="manos_medidas.json de analisis/medir_manos.py: corrige cada mano")
     ap.add_argument("--cuerpo", help="cuerpo.json (reposo y trabajo, q29): con la politica de piernas")
+    ap.add_argument("--golpe", choices=("traslacion", "giro"), default="traslacion", help="la alzada: la mano sube "
+                    "sin girar, o las puntas suben con el menor movimiento de las juntas (colocacion.GOLPE)")
     ap.add_argument("--alzada", type=float, default=None, help="m sobre el parche en la espera y antes de cada golpe "
                     f"(por defecto {C.ALZADA}); mas, para la primera espera en el robot con la politica")
     ap.add_argument("--colocacion", type=float, nargs=2, metavar=("DISTANCIA", "INCLINACION"),
@@ -117,6 +119,7 @@ def main():
           f"{col['lateral'] * 100:+.1f} cm, giro {col['giro']:+.1f}, inclinacion {col['inclinacion']:+.1f}, altura "
           f"{col['altura'] * 1000:+.0f} mm")
 
+    C.GOLPE = a.golpe
     if a.alzada is not None:
         if not 0.04 <= a.alzada <= 0.20:
             sys.exit("--alzada de 0.04 a 0.20 m")
@@ -246,7 +249,7 @@ def main():
                        for p in C.PUNTOS}
     plan = dict(fecha=time.strftime("%Y-%m-%d %H:%M"), medido=os.path.basename(a.medido), captura=med["captura"],
                 colocacion=col, juntas=JUNTAS, lados={k: [v.start, v.stop] for k, v in LADO.items()},
-                alzada_m=C.ALZADA, borde_m=C.BORDE, manos_medidas=os.path.basename(a.manos) if a.manos else None,
+                alzada_m=C.ALZADA, golpe=C.GOLPE, borde_m=C.BORDE, manos_medidas=os.path.basename(a.manos) if a.manos else None,
                 correccion_manos_mm={k: (v * 1000).tolist() for k, v in correccion.items()},
                 inicio_modelo=q_modelo.tolist(), subida=[q.tolist() for q in subida], pecho=pecho.tolist(),
                 interfaz="arm_reference" if cuerpos else "arm_sdk",

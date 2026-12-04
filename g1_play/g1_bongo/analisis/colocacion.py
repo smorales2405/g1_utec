@@ -63,6 +63,12 @@ HOLGURA_PALMA = 0.020    # m: la palma y el pulgar sobre el parche (las puntas s
 PASOS_CAMINO = 5         # posturas intermedias que se comprueban en cada camino
 ALZADA = 0.06            # m
 TOL_PUNTA, TOL_CENTRO, TOL_PEN, TOL_GIRO = 0.003, 0.005, 0.002, np.radians(3)
+GOLPE = "traslacion"
+"""Como sale la alzada del contacto. "traslacion": la mano sube ALZADA a lo largo de la normal sin girar (con el brazo
+estirado hacia el bongo, eso pide ~40 grados de codo y ~25 de muñeca: con deploy.py limitando cada junta a 3 rad/s, la
+mano llega a ~0.2 m/s). "giro": las puntas suben ALZADA con el menor movimiento de las juntas y la mano gira (como
+quien toca, de muñeca y codo), hasta GIRO_MAX; en el contacto la postura es la misma."""
+GIRO_MAX = np.radians(35)
 MANOS = {"der": ("right", "grande"), "izq": ("left", "pequeno")}
 PUNTOS = ("centro", "borde")
 
@@ -211,6 +217,12 @@ def residuos_pose(q, h, p_obj, R_obj, punto):
     return np.r_[e, 0.05 * w, 0.002 * (q - h["q_nom"])]
 
 
+def residuos_puntas(q, h, p_obj, punto, q_ref):
+    """El centro de las puntas (punto, en el marco de la mano) en p_obj, con las juntas lo mas cerca posible de q_ref."""
+    p, Rh = pose_mano(h, q)
+    return np.r_[(p + Rh @ punto) - p_obj, 0.005 * (q - q_ref)]
+
+
 def resolver(f, q0, h, *args):
     r = least_squares(f, np.clip(q0, h["lo"] + 1e-6, h["hi"] - 1e-6), args=(h, *args), bounds=(h["lo"], h["hi"]),
                       method="trf", xtol=1e-7, ftol=1e-9, max_nfev=250)
@@ -325,12 +337,15 @@ def tarea(clave, punto, previas):
         if choques:
             motivo = "choca: " + ", ".join(choques[:2])
             continue
-        # alzada: la misma mano ALZADA mas arriba a lo largo de n
-        qa, _ = resolver(residuos_pose, q, h, p + ALZADA * n, Rh, cm)
+        # alzada: las puntas ALZADA mas arriba a lo largo de n (la mano sin girar, o con "giro" lo que haga falta)
+        if GOLPE == "giro":
+            qa, _ = resolver(residuos_puntas, q, h, p + Rh @ cm + ALZADA * n, cm, q.copy())
+        else:
+            qa, _ = resolver(residuos_pose, q, h, p + ALZADA * n, Rh, cm)
         pa, Ra = pose_mano(h, qa)
         e_pos = np.linalg.norm((pa + Ra @ cm) - (p + ALZADA * n + Rh @ cm))
         e_rot = np.arccos(np.clip((np.trace(Rh.T @ Ra) - 1) / 2, -1, 1))
-        if e_pos > TOL_CENTRO or e_rot > TOL_GIRO:
+        if e_pos > TOL_CENTRO or e_rot > (GIRO_MAX if GOLPE == "giro" else TOL_GIRO):
             motivo = f"alzada {e_pos * 1000:.0f}mm {np.degrees(e_rot):.0f}gr"
             continue
         choques = camino(h, qa, q, final=False)

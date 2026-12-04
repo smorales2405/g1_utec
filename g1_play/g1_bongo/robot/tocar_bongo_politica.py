@@ -2,7 +2,7 @@
 """El G1 .152 toca el bongo con la politica de piernas: los brazos por rt/arm_reference (deploy.py --arms none
 --arm_input), con las posturas de analisis/plan_bongo.py --cuerpo. Por defecto, SOLO el simulador (sim/sim_politica.py).
 
-Las etapas y la vuelta segura son las de robot/tocar_bongo.py (espera, toques, golpes, identificar; ver alli). Cambia
+Las etapas y la vuelta segura son las de robot/tocar_bongo.py (espera, toques, golpes, ritmo, identificar; ver alli). Cambia
 el mensaje y como se entra y se sale:
   - rt/arm_reference (unitree_hg LowCmd_, el arm_reference.py del paquete de la politica): motor_cmd[i].q = posicion
     deseada y mode = 1 en los 17 motores de la cintura y los brazos (12 a 28); kp / kd de los brazos (15 a 28) como
@@ -182,10 +182,8 @@ class BongoPolitica(TB.Bongo):
         if golpe and self.a.adelanto > 0 and self.q_des_antes is not None:
             q[TB.BRAZOS] += self.a.adelanto * (self.q_des[TB.BRAZOS] - self.q_des_antes[TB.BRAZOS]) * self.hz
         self.q_des_antes = self.q_des.copy()
-        if self.peso > 0.99:                       # en los brazos, la consigna como mucho a MAX_ERROR de la medida
-            delta = q[TB.BRAZOS] - qm[TB.BRAZOS]
-            q[TB.BRAZOS] = qm[TB.BRAZOS] + delta / max(np.abs(delta).max() / (self.a.max_error if golpe else
-                                                                                 TB.MAX_ERROR), 1.0)
+        if self.peso > 0.99:                       # en cada brazo, la consigna como mucho a MAX_ERROR de la medida
+            q = TB.limitar(q, qm, self.a.max_error if golpe else TB.MAX_ERROR)
         for k, i in enumerate(g1.ARM_SDK):
             self.msg.motor_cmd[i].q = float(q[k])
         self.pub.Write(self.msg)
@@ -264,7 +262,7 @@ def comprobar_deploy(robot):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--etapa", choices=("espera", "toques", "golpes", "identificar"), required=True)
+    ap.add_argument("--etapa", choices=("espera", "toques", "golpes", "ritmo", "identificar"), required=True)
     ap.add_argument("--robot", action="store_true", help="el G1 real (dominio 0, IFACE de robot.conf), no el simulador")
     ap.add_argument("--plan", required=True, help="plan de analisis/plan_bongo.py --cuerpo")
     ap.add_argument("--comprobar", action="store_true", help="solo las comprobaciones: no publica nada")
@@ -273,6 +271,7 @@ def main():
     ap.add_argument("--pausa", type=float, default=1.0, help="toques: s con las puntas en el parche")
     ap.add_argument("--golpes", type=int, default=8)
     ap.add_argument("--tempo", type=float, default=1.0, help="golpes: golpes por segundo, como mucho")
+    ap.add_argument("--periodo", type=float, default=0.5, help="ritmo: s entre un golpe y el siguiente (de la otra mano)")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 100)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=TB.MAX_ERROR, help="rad: la consigna, como mucho a esto de "
@@ -283,6 +282,9 @@ def main():
     ap.add_argument("--kd", type=float, default=1.0, help="kd de los brazos, veces el del entrenamiento (0.2-4)")
     ap.add_argument("--abajo", type=float, default=None, help="golpes: s que la consigna se queda abajo (x --lento; "
                     "por defecto 0.10): con el retraso del brazo, mas para que la mano llegue antes de que suba")
+    ap.add_argument("--bajar", type=float, default=None, help="golpes y ritmo: s de la bajada de cada golpe (x --lento; "
+                    "por defecto 0.25); deploy.py limita cada junta a 3 rad/s")
+    ap.add_argument("--subir", type=float, default=None, help="golpes y ritmo: s de la subida (x --lento; por defecto 0.30)")
     ap.add_argument("--golpe-suave", action="store_true", help="la bajada del golpe frena al final (coseno), como "
                     "en tocar_bongo.py; por defecto acelera hasta el parche")
     a = ap.parse_args()
@@ -292,12 +294,21 @@ def main():
         if not 0.05 <= a.abajo <= 0.5:
             sys.exit("--abajo de 0.05 a 0.5 s")
         BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, quieto=a.abajo)
+    for clave in ("bajar", "subir"):
+        v = getattr(a, clave)
+        if v is not None:
+            if not 0.08 <= v <= 0.6:
+                sys.exit(f"--{clave} de 0.08 a 0.6 s")
+            BongoPolitica.GOLPE = dict(BongoPolitica.GOLPE, **{clave: v})
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")
-    if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= 0.6:
-        sys.exit("--adelanto de 0 a 0.3 s, --max-error de 0.05 a 0.4 rad y --pasar de 0 a 0.6")
+    pasar_max = 1.0 if a.etapa == "ritmo" else 0.6       # ritmo: golpes cortos (plan --golpe giro), pocos grados
+    if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= pasar_max:
+        sys.exit(f"--adelanto de 0 a 0.3 s, --max-error de 0.05 a 0.4 rad y --pasar de 0 a {pasar_max}")
     if not RANGO_KP[0] <= a.kp <= RANGO_KP[1] or not RANGO_KD[0] <= a.kd <= RANGO_KD[1]:
         sys.exit(f"--kp de {RANGO_KP[0]} a {RANGO_KP[1]} y --kd de {RANGO_KD[0]} a {RANGO_KD[1]} (lo que acepta deploy.py)")
+    if a.etapa == "ritmo":
+        TB.comprobar_ritmo(BongoPolitica.GOLPE, a)
     if a.etapa == "identificar" and a.kp != 1.0:
         sys.exit("identificar prueba kp x1, x2 y x3 en hombros y codos: sin --kp")
     plan = json.load(open(a.plan))

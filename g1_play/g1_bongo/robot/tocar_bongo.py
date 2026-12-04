@@ -8,6 +8,10 @@ Etapas (--etapa), de menos a mas riesgo:
           quedan --pausa s: derecha centro, derecha borde, izquierda centro, izquierda borde.
   golpes  desde la espera, --golpes golpes alternando derecha centro, izquierda centro, derecha borde, izquierda
           borde..., a --tempo golpes/s como mucho.
+  ritmo   desde la espera, --golpes golpes SOLO en los centros, alternando derecha (parche grande, primero) e
+          izquierda, uno cada --periodo s: cada golpe dura (bajar + abajo + subir) x --lento, mas que --periodo, asi
+          que los de una mano se solapan con los de la otra (una baja mientras la otra sube). Cada mano golpea cada
+          2 x --periodo s y entre golpe y golpe se queda quieta en su alzada al menos RITMO_DESCANSO s.
   identificar  lejos del bongo, en el punto de paso delante del pecho: pequeños escalones (6 grados en 0.2 s) del
           codo y del hombro pitch de los dos brazos con kp 40, 80 y 120, para ver como responde el brazo real a
           rt/arm_sdk (registro a 250 Hz).
@@ -91,6 +95,30 @@ FSM_REGULAR = 501
 TOQUE = dict(bajar=2.0, subir=1.5, cambio=1.5, pasar=0.10)
 GOLPE = dict(bajar=0.25, quieto=0.10, subir=0.30, cambio=0.35)            # pasar: --pasar (0.25 por defecto)
 PATRON = [("der", "centro"), ("izq", "centro"), ("der", "borde"), ("izq", "borde")]
+RITMO_DESCANSO = 0.15                    # s: en la etapa ritmo, cada mano quieta en su alzada entre dos golpes suyos
+RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera antes del primer golpe del ritmo: el brazo
+                                         # (0.11 s de retraso) y el cuerpo (con la politica, la pelvis se va atras) se
+                                         # asientan; sin esto, en la simulacion el primer golpe no llego al parche
+
+
+def comprobar_ritmo(golpe, a):
+    """Etapa ritmo: que el golpe de una mano (x --lento) quepa en 2 x --periodo con RITMO_DESCANSO de descanso."""
+    dur = (golpe["bajar"] + golpe["quieto"] + golpe["subir"]) * a.lento
+    if not 0.3 <= a.periodo <= 3.0:
+        sys.exit("--periodo de 0.3 a 3 s")
+    if dur + RITMO_DESCANSO > 2 * a.periodo + 1e-9:
+        sys.exit(f"ritmo: cada golpe dura {dur:.2f} s; con --periodo {a.periodo:g} cada mano tiene {2 * a.periodo:.2f} s "
+                 f"(hace falta {dur + RITMO_DESCANSO:.2f}): --periodo mayor o --lento menor")
+
+
+def limitar(q, qm, maximo):
+    """En cada brazo por separado, la consigna como mucho a maximo rad de la posicion medida (todo el brazo a escala,
+    como el teleop): con los dos brazos moviendose a la vez (etapa ritmo), el retraso de uno no frena al otro."""
+    q = q.copy()
+    for s in LADO.values():
+        delta = q[s] - qm[s]
+        q[s] = qm[s] + delta / max(np.abs(delta).max() / maximo, 1.0)
+    return q
 
 
 def suave(s):
@@ -260,8 +288,7 @@ class Bongo:
             q[BRAZOS] += self.a.adelanto * (self.q_des[BRAZOS] - self.q_des_antes[BRAZOS]) * self.hz
         self.q_des_antes = self.q_des.copy()
         # como el teleop: en los brazos, la consigna como mucho a MAX_ERROR (en los golpes, --max-error) de la medida
-        delta = q[BRAZOS] - qm[BRAZOS]
-        q[BRAZOS] = qm[BRAZOS] + delta / max(np.abs(delta).max() / (self.a.max_error if golpe else MAX_ERROR), 1.0)
+        q = limitar(q, qm, self.a.max_error if golpe else MAX_ERROR)
         tau = self.gravedad(self.q_des)
         for k, i in enumerate(g1.ARM_SDK):
             if i in g1.BRAZOS:
@@ -357,6 +384,8 @@ class Bongo:
         if self.a.etapa == "espera":
             self.fase = "espera"
             self.quieto(self.a.quieto)
+        elif self.a.etapa == "ritmo":
+            self.ritmo(espera)
         elif self.a.etapa == "toques":
             for lado in ("der", "izq"):
                 for punto in ("centro", "borde"):
@@ -398,6 +427,57 @@ class Bongo:
             self.trasladar(espera, "a la espera")
             self.pila[-1] = espera.copy()
         self.volver("fin de la etapa")
+
+    def ritmo(self, espera):
+        """--golpes golpes en los centros, alternando derecha e izquierda (empieza la derecha), uno cada --periodo s.
+        Cada golpe, como en la etapa golpes (bajar acelerando si GOLPE lo dice, quieto abajo, subir), en su propio
+        reloj: el de una mano empieza mientras la otra todavia sube. La fase del registro es la de la mano que baja o
+        esta abajo (si no, la que sube), para analisis/analizar_golpes.py."""
+        p, lento, hz = self.GOLPE, self.a.lento, self.hz
+        tb, ta, ts = p["bajar"] * lento, p["quieto"] * lento, p["subir"] * lento
+        dur = tb + ta + ts
+        alzada, abajo = {}, {}
+        for lado in LADO:
+            qa, qc = self.postura(lado, "centro", "alzada"), self.postura(lado, "centro", "q")
+            alzada[lado], abajo[lado] = qa, qc + self.a.pasar * (qc - qa)
+        base = espera.copy()
+        for lado in LADO:
+            base = self.con(base, lado, alzada[lado])
+        if np.abs(base - espera).max() > 1e-6:          # la espera ya es la alzada del centro de las dos manos
+            self.trasladar(base, "a las alzadas del centro")
+            self.pila[-1] = base.copy()
+        self.fase = "espera"
+        self.quieto(RITMO_ASENTAR * lento)
+        inicios = [int(round(k * self.a.periodo * hz)) for k in range(self.a.golpes)]
+        manos = ["der" if k % 2 == 0 else "izq" for k in range(self.a.golpes)]
+        aviso(f"ritmo: {self.a.golpes} golpes en los centros, uno cada {self.a.periodo:g} s alternando manos; cada "
+              f"golpe {dur:.2f} s (bajar {tb:.2f}, abajo {ta:.2f}, subir {ts:.2f}), --pasar {self.a.pasar:g}")
+        self.golpeando = True
+        n_fin = inicios[-1] + int(round((dur + 0.3) * hz))
+        for n in range(1, n_fin + 1):
+            q = base.copy()
+            fases = {}
+            for k, (n0, lado) in enumerate(zip(inicios, manos)):
+                if n == n0 + 1:
+                    aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}")
+                tau = (n - n0) / hz
+                if not 0.0 < tau <= dur:
+                    continue
+                if tau <= tb:
+                    s = (tau / tb) ** 2 if p.get("forma") == "acelera" else suave(tau / tb)
+                    q7, fases[lado] = alzada[lado] + (abajo[lado] - alzada[lado]) * s, "baja"
+                elif tau <= tb + ta:
+                    q7, fases[lado] = abajo[lado], "abajo"
+                else:
+                    q7, fases[lado] = abajo[lado] + (alzada[lado] - abajo[lado]) * suave((tau - tb - ta) / ts), "sube"
+                q = self.con(q, lado, q7)
+            golpeando = [l for l, f in fases.items() if f != "sube"] or list(fases)
+            self.fase = f"{golpeando[0]}_centro_{fases[golpeando[0]]}" if golpeando else "pausa"
+            self.q_des = q
+            self.enviar()
+        self.golpeando = False
+        self.fase = "espera"
+        self.quieto(0.5)
 
     def entrar(self):
         aviso(f"arm_sdk: el peso sube a 1 en {RAMPA_PESO_S:.0f} s; los brazos, quietos en la postura de Regular")
@@ -507,7 +587,7 @@ def comprobar_modo():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--etapa", choices=("espera", "toques", "golpes", "identificar"), required=True)
+    ap.add_argument("--etapa", choices=("espera", "toques", "golpes", "ritmo", "identificar"), required=True)
     ap.add_argument("--robot", action="store_true", help="el G1 real (dominio 0, IFACE de robot.conf), no el simulador")
     ap.add_argument("--plan", default=next((p for p in PLAN if os.path.exists(p)), PLAN[0]))
     ap.add_argument("--comprobar", action="store_true", help="solo las comprobaciones: no publica nada")
@@ -516,6 +596,7 @@ def main():
     ap.add_argument("--pausa", type=float, default=1.0, help="toques: s con las puntas en el parche")
     ap.add_argument("--golpes", type=int, default=8)
     ap.add_argument("--tempo", type=float, default=1.0, help="golpes: golpes por segundo, como mucho")
+    ap.add_argument("--periodo", type=float, default=0.5, help="ritmo: s entre un golpe y el siguiente (de la otra mano)")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")
     ap.add_argument("--adelanto", type=float, default=0.0, help="s: consigna + adelanto * velocidad (0 = sin)")
     ap.add_argument("--max-error", type=float, default=MAX_ERROR, help="rad: la consigna, como mucho a esto de la "
@@ -527,6 +608,8 @@ def main():
         sys.exit("--lento no puede ser menor que 1")
     if not 0.0 <= a.adelanto <= 0.3 or not 0.05 <= a.max_error <= 0.4 or not 0.0 <= a.pasar <= 0.6:
         sys.exit("--adelanto de 0 a 0.3 s, --max-error de 0.05 a 0.4 rad y --pasar de 0 a 0.6")
+    if a.etapa == "ritmo":
+        comprobar_ritmo(Bongo.GOLPE, a)
     plan = json.load(open(a.plan))
     c = plan["colocacion"]
     aviso(f"{'ROBOT' if a.robot else 'SIMULADOR'}, etapa {a.etapa}; plan {os.path.basename(a.plan)} ({plan['fecha']}): "
