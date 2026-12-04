@@ -48,7 +48,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("registro", nargs="?")
     ap.add_argument("--desde", help="cuerpo.json de la simulacion: su cambio de reposo a trabajo")
-    ap.add_argument("--reposo", help="bongo_medido.json (o captura .npz) del robot: la q del reposo real")
+    ap.add_argument("--reposo", help="bongo_medido.json (o captura .npz) del robot: la q del reposo real (con un "
+                    "registro: el reposo de donde se midio el bongo, en vez de la fase entrada; la politica no siempre "
+                    "vuelve a la misma postura de reposo)")
+    ap.add_argument("--fase", default="espera", help="la fase de trabajo del registro (por defecto espera)")
     ap.add_argument("--salida", help="cuerpo.json para plan_bongo.py --cuerpo")
     ap.add_argument("--sim", help="registro de sim/sim_politica.py de la misma corrida")
     a = ap.parse_args()
@@ -71,11 +74,14 @@ def main():
     if not a.registro:
         sys.exit("falta el registro (o --desde)")
     t, fase, q29 = leer(a.registro)
-    ent, esp = np.flatnonzero(fase == "entrada"), np.flatnonzero(fase == "espera")
+    ent, esp = np.flatnonzero(fase == "entrada"), np.flatnonzero(fase == a.fase)
     if not len(ent) or not len(esp):
-        sys.exit("el registro no tiene las fases entrada y espera (tocar_bongo_politica.py --etapa espera)")
+        sys.exit(f"el registro no tiene las fases entrada y {a.fase} (tocar_bongo_politica.py)")
     esp = esp[len(esp) // 3:]
     qr, qe = q29[ent].mean(0), q29[esp].mean(0)
+    if a.reposo:
+        qr = np.array(json.load(open(a.reposo))["q"] if a.reposo.endswith(".json") else np.load(a.reposo)["q"])
+        print(f"  reposo de {os.path.basename(a.reposo)} (no la fase entrada)")
     c = CU.Cuerpo(qr)
     (p0, c0), (p1, c1) = c.pelvis(qr), c.pelvis(qe)
     r0, r1 = CU.rpy(CU._mat(c0)), CU.rpy(CU._mat(c1))
