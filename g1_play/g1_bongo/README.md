@@ -733,11 +733,18 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   (objetivo 85) y a 62–63 mm en el pequeño (objetivo 68): a 25–37 mm del aro. Como mucho, 16,6° detrás de la
   consigna. Con las referencias del centro, el micrófono acierta el tambor en 9/10, con confianza 0,51–0,60: para el
   borde harían falta sus propias referencias.
+- **1 cm más abajo** (`plan_bongo.py --borde 0.010 0.012`: el centro de las puntas a 10 mm del aro en el grande y a
+  12 en el pequeño; con 10 en el pequeño las 4 puntas no caben dentro del parche). En la simulación, los 10 golpes a
+  88–98 mm del centro en el grande y 78–81 en el pequeño, sin tocar el aro. **En el robot, los 10 golpes**, ~1 cm más
+  abajo que antes: según el modelo, a 77–81 mm del centro en el grande (24–28 mm del aro) y a 70–71 en el pequeño
+  (17–18 mm del aro); como mucho 16° detrás de la consigna. El micrófono los registra todos, a −32 / −42 dBFS. Con
+  las referencias del centro acierta el tambor solo en 7/10: cuanto más cerca del aro, más distinto suena.
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
-que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde. Con él se probó
-el ritmo en el borde; el ritmo en el centro se probó con los planes anteriores (0,549 m), y la etapa `golpes` (centro
-y borde en la misma secuencia) no se ha probado con el golpe que gira:
+que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
+10 / 12 mm del aro (`--borde 0.010 0.012`). Con él se probó el ritmo en el borde; el ritmo en el centro se probó con
+los planes anteriores (0,549 m), y la etapa `golpes` (centro y borde en la misma secuencia) no se ha probado con el
+golpe que gira:
 ```bash
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_politica.json \
     --lento 1 --golpes 10 --periodo 0.5 --max-error 0.35 --pasar 0.6 --bajar 0.15          # en el centro

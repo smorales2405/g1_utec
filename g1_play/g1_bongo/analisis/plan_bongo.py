@@ -101,6 +101,8 @@ def main():
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
     ap.add_argument("--manos", help="manos_medidas.json de analisis/medir_manos.py: corrige cada mano")
     ap.add_argument("--cuerpo", help="cuerpo.json (reposo y trabajo, q29): con la politica de piernas")
+    ap.add_argument("--borde", type=float, nargs="+", default=None, help="m del aro al centro de las puntas en la "
+                    "tarea borde: uno para las dos manos, o DER IZQ (por defecto colocacion.BORDE, 0.020)")
     ap.add_argument("--golpe", choices=("traslacion", "giro"), default="traslacion", help="la alzada: la mano sube "
                     "sin girar, o las puntas suben con el menor movimiento de las juntas (colocacion.GOLPE)")
     ap.add_argument("--alzada", type=float, default=None, help="m sobre el parche en la espera y antes de cada golpe "
@@ -120,6 +122,10 @@ def main():
           f"{col['altura'] * 1000:+.0f} mm")
 
     C.GOLPE = a.golpe
+    if a.borde is not None:
+        if len(a.borde) not in (1, 2) or not all(0.008 <= b <= 0.040 for b in a.borde):
+            sys.exit("--borde: uno o dos valores (DER IZQ), de 0.008 a 0.040 m")
+        C.BORDE_MANO = dict(zip(("der", "izq"), a.borde * 2 if len(a.borde) == 1 else a.borde))
     if a.alzada is not None:
         if not 0.04 <= a.alzada <= 0.20:
             sys.exit("--alzada de 0.04 a 0.20 m")
@@ -249,7 +255,7 @@ def main():
                        for p in C.PUNTOS}
     plan = dict(fecha=time.strftime("%Y-%m-%d %H:%M"), medido=os.path.basename(a.medido), captura=med["captura"],
                 colocacion=col, juntas=JUNTAS, lados={k: [v.start, v.stop] for k, v in LADO.items()},
-                alzada_m=C.ALZADA, golpe=C.GOLPE, borde_m=C.BORDE, manos_medidas=os.path.basename(a.manos) if a.manos else None,
+                alzada_m=C.ALZADA, golpe=C.GOLPE, borde_m=dict(der=C.BORDE_MANO.get("der", C.BORDE), izq=C.BORDE_MANO.get("izq", C.BORDE)), manos_medidas=os.path.basename(a.manos) if a.manos else None,
                 correccion_manos_mm={k: (v * 1000).tolist() for k, v in correccion.items()},
                 inicio_modelo=q_modelo.tolist(), subida=[q.tolist() for q in subida], pecho=pecho.tolist(),
                 interfaz="arm_reference" if cuerpos else "arm_sdk",

@@ -56,6 +56,7 @@ INCLINACIONES = np.arange(-20.0, 90.1, 5.0)
 
 DEDOS = {"indice": (18, 42), "medio": (-2, 20), "anular": (-25, -2), "menique": (-50, -25)}   # bandas en z (mm)
 BORDE = 0.020            # m del borde del parche al centro de las puntas, en la tarea "borde"
+BORDE_MANO = {}          # por mano ("der" / "izq"), si se quiere otro (plan_bongo.py --borde DER IZQ)
 MARGEN_DISCO = 0.006     # cada contacto, al menos a 6 mm del borde
 CONO = 35.0              # grados
 HOLGURA = 0.003          # m: el resto de los dedos sobre el parche
@@ -291,7 +292,7 @@ def tarea(clave, punto, previas):
     er = np.array([-1.0, 0, 0]) - (np.array([-1.0, 0, 0]) @ n) * n       # del centro hacia el robot, en el parche
     er /= np.linalg.norm(er)
     et = np.cross(n, er)
-    T = C if punto == "centro" else C + (R - BORDE) * er
+    T = C if punto == "centro" else C + (R - BORDE_MANO.get(clave, BORDE)) * er
     h["q_nom"] = E["q0"][h["qadr"]]
     # semillas: 4 orientaciones x 3 posturas del brazo (IK de pose), y las soluciones previas
     cm = h["centros"].mean(0)
