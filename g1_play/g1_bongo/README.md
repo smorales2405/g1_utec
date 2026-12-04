@@ -789,6 +789,12 @@ la red de brazos: ignora el kp / kd de `rt/arm_reference` y suma desfases, y `to
   con el golpe de antes: cae 20 dB en 32–39 ms (en el WAV, 190–369 ms). Los golpes a mano (las manos de goma, a mano)
   caen 20 dB en 73–152 ms, y los del robot en el borde en 60–76 ms: en este bongo, el centro suena apagado aunque la mano
   rebote. En la simulación, el golpe abierto en el borde: los 20, contacto de 72–90 ms.
+- **La intro en el borde de abajo** (golpe abierto, `--punto borde`): antes, el bongo había quedado ~7 mm más lejos y
+  ~1,5° más inclinado (dos capturas; quizá lo movieron los golpes), y se rehízo el plan con esa medida y el cuerpo de
+  la última espera. Suenan los 20 (tambor 20/20; sitio «borde» en 18), con dispersión de 4,2 ms respecto a la
+  partitura; la pelvis giró 0,3°. Caen 20 dB en 58–59 ms: como en el borde con el golpe de antes (55–61 ms) y más que
+  en el centro (32–39 ms), pero lejos del WAV (190–369 ms) y de los golpes a mano (73–152 ms). El golpe abierto no
+  alarga el sonido en el robot; lo que cambia es dónde se golpea.
 - **La cámara a veces no da el acelerómetro** (`acel_camara` nan): `medir_bongo.py` ya no falla, solo lo comparaba.
 
 ```bash
