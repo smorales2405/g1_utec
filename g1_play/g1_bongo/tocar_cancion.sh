@@ -28,7 +28,8 @@
 # Escribe en analisis/resultados/: bongo_medido.json, cuerpo_robot_politica.json, correccion_manos_politica_ultima.json,
 # manos_espera_ultima_{1,2}.json y plan_politica.json; capturas en analisis/capturas/ y el audio en
 # analisis/capturas/audio/ (no van al repo).
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "ERROR: el script se detuvo en la linea $LINENO (ver arriba); el robot no se mueve por esto" >&2' ERR
 
 AQUI=$(cd "$(dirname "$0")" && pwd)
 cd "$AQUI"
@@ -205,16 +206,25 @@ if [ $SIN_ESPERA = 0 ]; then
     paso "4. Cuerpo de esta sesion, correccion de las manos y plan definitivo"
     E=$(pc2 'ls -t ~/utec/bongo/logs/tocar_bongo_politica_espera_*.csv | head -1')
     scp -q "$R:$E" robot/logs/
-    python3 analisis/cuerpo_politica.py "robot/logs/$(basename "$E")" --reposo $RES/bongo_medido.json \
-        --salida $RES/cuerpo_robot_politica.json 2>&1 | grep "pelvis en la espera" | sed 's/^/  /'
+    correr() {   # correr <descripcion> <comando...>: su salida a un archivo; si falla, se muestra y se para
+        local que=$1; shift
+        if ! "$@" > "$TMP/paso.txt" 2>&1; then
+            grep -v -i "warn\|np_min" "$TMP/paso.txt" | tail -8
+            echo "fallo: $que (el robot esta en reposo; se puede repetir el script)" >&2; exit 1
+        fi
+    }
+    correr "el cuerpo de la espera" python3 analisis/cuerpo_politica.py "robot/logs/$(basename "$E")" \
+        --reposo $RES/bongo_medido.json --salida $RES/cuerpo_robot_politica.json
+    grep "pelvis en la espera" "$TMP/paso.txt" | sed 's/^/  /' || true
     for k in 1 2; do
         scp -q "$R:/tmp/captura_espera_$k.npz" "$CAP/espera_ultima_$k.npz"
-        python3 analisis/medir_manos.py "$CAP/espera_ultima_$k.npz" --plan "$TMP/plan_provisional.json" \
-            --salida "manos_espera_ultima_$k.json" 2>&1 | grep -E "puntas \(" | sed 's/^/  /' | cut -c1-140
+        correr "las manos en la captura $k de la espera" python3 analisis/medir_manos.py "$CAP/espera_ultima_$k.npz" \
+            --plan "$TMP/plan_provisional.json" --salida "manos_espera_ultima_$k.json"
+        grep -E "corregida|puntas \(" "$TMP/paso.txt" | sed 's/^/  /' | cut -c1-140 || true
     done
-    python3 analisis/correccion_manos.py --respecto modelo $RES/manos_espera_ultima_1.json \
-        $RES/manos_espera_ultima_2.json --salida $RES/correccion_manos_politica_ultima.json 2>&1 \
-        | grep "mano " | sed 's/^/  /'
+    correr "la correccion de las manos" python3 analisis/correccion_manos.py --respecto modelo \
+        $RES/manos_espera_ultima_1.json $RES/manos_espera_ultima_2.json --salida $RES/correccion_manos_politica_ultima.json
+    grep "mano " "$TMP/paso.txt" | sed 's/^/  /' || true
     python3 - $RES/correccion_manos_politica_ultima.json <<'EOF' || confirmar "Las dos capturas de las manos difieren mas de 3 mm. Seguir?"
 import json, sys
 c = json.load(open(sys.argv[1]))["manos"]

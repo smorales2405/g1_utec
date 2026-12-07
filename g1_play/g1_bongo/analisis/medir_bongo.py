@@ -241,6 +241,25 @@ def corregir_con_acelerometro(t_cam, p, cap):
     return t, np.degrees(ang), DZ_TIPICO
 
 
+def corregir_camara(t_cam, p, pw, cap):
+    """La correccion de la camara de una captura, como en main: con el suelo si se ve bien y concuerda con el
+    acelerometro; si no, con el acelerometro y su desvio de siempre; sin ninguno de los dos, la del URDF.
+    Devuelve (t_cam, texto para imprimir)."""
+    sl = suelo(pw)
+    con_acel = np.ndim(cap["acel_camara"]) == 1 and np.all(np.isfinite(cap["acel_camara"]))
+    difieren = None
+    if sl is not None and con_acel:
+        difieren = float(np.degrees(np.arccos(np.clip(sl["normal"] @ gravedad(cap, t_cam), -1.0, 1.0))))
+    if con_acel and (sl is None or difieren > SUELO_VS_ACEL or sl["puntos"] < SUELO_MIN_PUNTOS):
+        t, giro, dz = corregir_con_acelerometro(t_cam, p, cap)
+        suelo_txt = "no se ve" if sl is None else f"{sl['puntos']} puntos, a {difieren:.1f} grados del acelerometro"
+        return t, f"con el acelerometro (el suelo: {suelo_txt}) {giro:.2f} grados y {dz * 1000:+.0f} mm"
+    if sl is None:
+        return t_cam, "sin corregir (ni suelo ni acelerometro): el montaje del URDF"
+    t, giro, dz = corregir_con_suelo(t_cam, pw, sl)
+    return t, f"con el suelo {giro:.2f} grados y {dz * 1000:+.1f} mm"
+
+
 def centro_logo(cap, t_cam, md, radio):
     """Centro del parche con el logo negro de su centro: la elipse de su contorno en la foto de color, y el rayo de
     ese pixel cortado con el plano del parche. Devuelve (centro en el mundo, pixel, diametro del logo en m) o None."""
@@ -385,11 +404,14 @@ def main():
 
     comprobaciones = {}
     sl = suelo(pw)
-    cab, alab = angulos_vertical(sl["normal"])
-    comprobaciones["suelo_con_urdf"] = dict(altura_mm=sl["altura_bajo_bongo"] * 1000, cabeceo=cab, alabeo=alab)
-    print(f"  suelo con el montaje del URDF: a {sl['altura_bajo_bongo'] * 1000:+.1f} mm de z = 0 bajo el bongo, y su "
-          f"normal separada de la vertical {cab:+.2f} grados hacia delante y {alab:+.2f} a la izquierda "
-          f"({sl['puntos']} puntos)")
+    if sl is not None:
+        cab, alab = angulos_vertical(sl["normal"])
+        comprobaciones["suelo_con_urdf"] = dict(altura_mm=sl["altura_bajo_bongo"] * 1000, cabeceo=cab, alabeo=alab)
+        print(f"  suelo con el montaje del URDF: a {sl['altura_bajo_bongo'] * 1000:+.1f} mm de z = 0 bajo el bongo, y "
+              f"su normal separada de la vertical {cab:+.2f} grados hacia delante y {alab:+.2f} a la izquierda "
+              f"({sl['puntos']} puntos)")
+    else:
+        print("  suelo con el montaje del URDF: no se ve (menos de 500 puntos cerca de z = 0)")
     # el acelerometro de la camara solo se compara (a veces la camara no lo da: acel_camara nan, 0 muestras)
     con_acel = np.ndim(cap["acel_camara"]) == 1 and np.all(np.isfinite(cap["acel_camara"]))
     if con_acel:
@@ -401,18 +423,20 @@ def main():
         print("  acelerometro de la camara: sin datos en esta captura (solo se usaba para comparar)")
     if not args.sin_suelo:
         difieren = None
-        if con_acel:                                  # el suelo y el acelerometro, con el montaje del URDF
+        if con_acel and sl is not None:               # el suelo y el acelerometro, con el montaje del URDF
             difieren = float(np.degrees(np.arccos(np.clip(sl["normal"] @ gravedad(cap, t_cam), -1.0, 1.0))))
             comprobaciones["suelo_vs_acelerometro"] = difieren
-        if difieren is not None and (difieren > SUELO_VS_ACEL or sl["puntos"] < SUELO_MIN_PUNTOS):
+        if con_acel and (sl is None or difieren > SUELO_VS_ACEL or sl["puntos"] < SUELO_MIN_PUNTOS):
             t_cam, giro_cam, dz = corregir_con_acelerometro(t_cam, p, cap)
             pw = transformar(t_cam, p)
             comprobaciones["correccion_acelerometro"] = dict(giro=giro_cam, dz_mm=dz * 1000, suelo_vs_acel=difieren,
-                                                             puntos_suelo=sl["puntos"])
-            print(f"  el suelo no sirve (difiere {difieren:.1f} grados del acelerometro, {sl['puntos']} puntos): corregido "
-                  f"con el acelerometro y su desvio de siempre: camara girada {giro_cam:.2f} grados y movida "
-                  f"{dz * 1000:+.0f} mm en z (lo tipico); ahora mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados "
-                  "hacia abajo")
+                                                             puntos_suelo=0 if sl is None else sl["puntos"])
+            suelo_txt = "no se ve" if sl is None else f"difiere {difieren:.1f} grados del acelerometro, {sl['puntos']} puntos"
+            print(f"  el suelo no sirve ({suelo_txt}): corregido con el acelerometro y su desvio de siempre: camara "
+                  f"girada {giro_cam:.2f} grados y movida {dz * 1000:+.0f} mm en z (lo tipico); ahora mira "
+                  f"{np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados hacia abajo")
+        elif sl is None:
+            print("  sin suelo ni acelerometro: la camara como en el URDF")
         else:
             t_cam, giro_cam, dz = corregir_con_suelo(t_cam, pw, sl)
             pw = transformar(t_cam, p)

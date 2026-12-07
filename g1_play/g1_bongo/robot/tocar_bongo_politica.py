@@ -122,13 +122,16 @@ class BongoPolitica(TB.Bongo):
             sys.exit("el plan no tiene las juntas de la cintura y los brazos en el orden de g1.py")
         comprobar_deploy(self.a.robot)
         n0r, n0c = self.n_ref[0], self.n_cmd[0]
-        time.sleep(1.0)
+        time.sleep(2.0)
         if self.n_ref[0] - n0r:
-            sys.exit(f"alguien mas publica en rt/arm_reference ({self.n_ref[0] - n0r} mensajes en 1 s): la pagina de "
+            sys.exit(f"alguien mas publica en rt/arm_reference ({self.n_ref[0] - n0r} mensajes en 2 s): la pagina de "
                      "control del simulador, el ejemplo u otro programa. Paralo antes.")
-        if self.n_cmd[0] - n0c < 30:                  # deploy.py publica a 50 Hz; en 1 s se cuentan 42-50
-            sys.exit(f"rt/lowcmd a {self.n_cmd[0] - n0c} Hz: deploy.py no esta mandando al robot (esperaba ~50)")
-        aviso(f"rt/lowcmd a {self.n_cmd[0] - n0c} Hz (deploy.py); nadie en rt/arm_reference")
+        # deploy.py publica a 50 Hz, pero aqui, al arrancar, se cuentan menos (2026-12-07: 28-34 Hz con deploy.py sin
+        # retrasos en su registro): solo se comprueba que este publicando. Sus pasos lentos los avisa su registro.
+        hz_cmd = (self.n_cmd[0] - n0c) / 2.0
+        if hz_cmd < 20:
+            sys.exit(f"rt/lowcmd a {hz_cmd:.0f} Hz: deploy.py no esta mandando al robot (esperaba ~50)")
+        aviso(f"rt/lowcmd a {hz_cmd:.0f} Hz (deploy.py; aqui se cuentan menos de 50); nadie en rt/arm_reference")
         q, _, _, _ = self.estado.ultimo()
         rpy = self.estado.rpy
         if np.abs(rpy[:2]).max() > INCLINACION_MAX:

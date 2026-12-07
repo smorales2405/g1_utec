@@ -120,11 +120,10 @@ def main():
     t_cam = M.camara_en_mundo(m, d, cap, pelvis)         # pone tambien la q de la captura en el modelo
     p, _ = M.nube(cap)
     pw = M.transformar(t_cam, p)
-    sl = M.suelo(pw)
-    t_cam, giro, dz = M.corregir_con_suelo(t_cam, pw, sl)
+    t_cam, correccion = M.corregir_camara(t_cam, p, pw, cap)   # con el suelo, o con el acelerometro si no se ve bien
     pw = M.transformar(t_cam, p)
     print(f"captura {os.path.basename(a.captura)}; bongo de {os.path.basename(a.medido)} ({med['captura']}); camara "
-          f"corregida con el suelo {giro:.2f} grados y {dz * 1000:+.1f} mm")
+          f"corregida {correccion}")
     k = cap["k_profundidad"]
     prof = render_camara(m, d, cap, t_cam, k, False)
     seg = render_camara(m, d, cap, t_cam, k, True)
@@ -212,7 +211,7 @@ def main():
     imagen = os.path.join(M.RESULTADOS, f"medicion_manos_{os.path.splitext(os.path.basename(a.captura))[0]}.png")
     cv2.imwrite(imagen, foto)
     salida = dict(captura=os.path.basename(a.captura), medido=os.path.basename(a.medido),
-                  correccion_suelo=dict(giro=giro, dz_mm=dz * 1000), manos=resultado, q=cap["q"].tolist())
+                  correccion_camara=correccion, manos=resultado, q=cap["q"].tolist())
     with open(os.path.join(M.RESULTADOS, a.salida), "w") as f:
         json.dump(salida, f, indent=1)
     print(imagen)
