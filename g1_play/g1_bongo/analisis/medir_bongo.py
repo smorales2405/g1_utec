@@ -211,6 +211,36 @@ def corregir_con_suelo(t_cam, pw, sl):
     return t, np.degrees(ang), dz
 
 
+SUELO_VS_ACEL = 2.0         # grados: si el plano del suelo y el acelerometro difieren mas, manda el acelerometro
+SUELO_MIN_PUNTOS = 5000     # con menos puntos en el plano del suelo, tambien
+# Desvio del acelerometro de la camara: su vertical, ya corregida la camara con el suelo, en las capturas con el suelo
+# bien visto (mas de 15000 puntos; 14 capturas del 3 y 4 de diciembre): cabeceo -0.4 +- 0.35, alabeo -0.9 +- 0.1 grados;
+# y lo que el suelo subia la camara: +15 +- 4 mm.
+ACEL_DESVIO = (-0.4, -0.9)
+DZ_TIPICO = 0.015
+
+
+def corregir_con_acelerometro(t_cam, p, cap):
+    """Como corregir_con_suelo, pero el giro sale del acelerometro de la camara (con su desvio, ACEL_DESVIO) y la altura
+    es la tipica (DZ_TIPICO): para cuando el suelo no se ve bien (2026-12-07, de dia y con el bongo mas cerca: el plano
+    del suelo salio con menos de 1000 puntos, girado 9-10 grados y distinto en cada captura; el acelerometro, como
+    siempre). Devuelve (t_cam corregida, giro en grados, desplazamiento en m)."""
+    g = gravedad(cap, t_cam)
+    objetivo = np.array([np.tan(np.radians(ACEL_DESVIO[0])), np.tan(np.radians(ACEL_DESVIO[1])), 1.0])
+    objetivo /= np.linalg.norm(objetivo)
+    eje = np.cross(g, objetivo)
+    ang = np.arctan2(np.linalg.norm(eje), g @ objetivo)
+    r = np.eye(3)
+    if ang > 1e-9:
+        k = eje / np.linalg.norm(eje)
+        kx = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        r = np.eye(3) + np.sin(ang) * kx + (1 - np.cos(ang)) * kx @ kx
+    t = np.eye(4)
+    t[:3, :3] = r @ t_cam[:3, :3]
+    t[:3, 3] = t_cam[:3, 3] + [0.0, 0.0, DZ_TIPICO]
+    return t, np.degrees(ang), DZ_TIPICO
+
+
 def centro_logo(cap, t_cam, md, radio):
     """Centro del parche con el logo negro de su centro: la elipse de su contorno en la foto de color, y el rayo de
     ese pixel cortado con el plano del parche. Devuelve (centro en el mundo, pixel, diametro del logo en m) o None."""
@@ -370,16 +400,30 @@ def main():
     else:
         print("  acelerometro de la camara: sin datos en esta captura (solo se usaba para comparar)")
     if not args.sin_suelo:
-        t_cam, giro_cam, dz = corregir_con_suelo(t_cam, pw, sl)
-        pw = transformar(t_cam, p)
-        comprobaciones["correccion_suelo"] = dict(giro=giro_cam, dz_mm=dz * 1000)
-        acel = ""
-        if con_acel:
-            cab, alab = angulos_vertical(gravedad(cap, t_cam))
-            comprobaciones["acelerometro_corregido"] = dict(cabeceo=cab, alabeo=alab)
-            acel = f". El acelerometro queda a {cab:+.2f} / {alab:+.2f} grados"
-        print(f"  corregido con el suelo: camara girada {giro_cam:.2f} grados y movida {dz * 1000:+.1f} mm en z; ahora "
-              f"mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados hacia abajo{acel}")
+        difieren = None
+        if con_acel:                                  # el suelo y el acelerometro, con el montaje del URDF
+            difieren = float(np.degrees(np.arccos(np.clip(sl["normal"] @ gravedad(cap, t_cam), -1.0, 1.0))))
+            comprobaciones["suelo_vs_acelerometro"] = difieren
+        if difieren is not None and (difieren > SUELO_VS_ACEL or sl["puntos"] < SUELO_MIN_PUNTOS):
+            t_cam, giro_cam, dz = corregir_con_acelerometro(t_cam, p, cap)
+            pw = transformar(t_cam, p)
+            comprobaciones["correccion_acelerometro"] = dict(giro=giro_cam, dz_mm=dz * 1000, suelo_vs_acel=difieren,
+                                                             puntos_suelo=sl["puntos"])
+            print(f"  el suelo no sirve (difiere {difieren:.1f} grados del acelerometro, {sl['puntos']} puntos): corregido "
+                  f"con el acelerometro y su desvio de siempre: camara girada {giro_cam:.2f} grados y movida "
+                  f"{dz * 1000:+.0f} mm en z (lo tipico); ahora mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados "
+                  "hacia abajo")
+        else:
+            t_cam, giro_cam, dz = corregir_con_suelo(t_cam, pw, sl)
+            pw = transformar(t_cam, p)
+            comprobaciones["correccion_suelo"] = dict(giro=giro_cam, dz_mm=dz * 1000)
+            acel = ""
+            if con_acel:
+                cab, alab = angulos_vertical(gravedad(cap, t_cam))
+                comprobaciones["acelerometro_corregido"] = dict(cabeceo=cab, alabeo=alab)
+                acel = f". El acelerometro queda a {cab:+.2f} / {alab:+.2f} grados"
+            print(f"  corregido con el suelo: camara girada {giro_cam:.2f} grados y movida {dz * 1000:+.1f} mm en z; "
+                  f"ahora mira {np.degrees(np.arcsin(-t_cam[2, 2])):.1f} grados hacia abajo{acel}")
 
     medidos = medir_parches(pw)
     radios = {t: m.geom(f"parche_{t}").size[0] for t in escena.TAMBORES}

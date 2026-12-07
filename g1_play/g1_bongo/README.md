@@ -305,6 +305,15 @@ Solo hay contactos de cada mano con su parche, de 15–18 N, sin roces con los a
 - **Golpes en el borde:** apuntan a 20 mm del borde. Antes hay que calibrar las manos respecto a la cámara, viendo
   las manos sobre el parche (moviendo los brazos) o con una marca ArUco en la muñeca.
 
+**Cuando la cámara ve poco suelo** (2026-12-07): la corrección con el suelo necesita verlo bien. De día y con el bongo
+delante, el plano del suelo salió con menos de 1000 puntos (normalmente 15 000–20 000), girado 9–10° y distinto en cada
+captura: el bongo salía a 0,45 m y 26°, cuando con el nivel del celular medía 32°. El acelerómetro de la cámara, en
+cambio, da lo mismo en todas las sesiones. Ahora, si el plano del suelo tiene menos de 5000 puntos o difiere más de 2°
+del acelerómetro, el giro de la cámara sale del acelerómetro con su desvío de siempre (calibrado en 14 capturas con el
+suelo bien visto: cabeceo −0,4 ± 0,35°, alabeo −0,9 ± 0,1°) y la altura es la típica (+15 mm). Con eso, ese día:
+0,515 m y 32,4° en las dos capturas (a 0,1 mm y 0,1° una de otra). Una captura del 2026-12-04 con poco suelo pasa de
+35,3° a 32,4°: algunos «el bongo se movió» de ese día eran este error.
+
 ## 5. Uso
 
 Con el `python3` del sistema (mujoco 3.x, `unitree_sdk2py`):
