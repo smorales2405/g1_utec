@@ -138,6 +138,8 @@ def main():
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "martillo_geometria.json"))
     ap.add_argument("--plan", help="plan de plan_bongo.py (los caminos de ida y vuelta) para --salida-plan")
     ap.add_argument("--salida-plan", help="el plan del martillo (con --plan)")
+    ap.add_argument("--puntos", nargs=3, metavar=("DER_PEQ", "IZQ_PEQ", "DER_GRANDE"), help="el martillo adaptado con "
+                    "estos puntos (r,t en mm, p. ej. 40,45 60,-45 20,-60) en vez del de mas espacio")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
@@ -169,6 +171,15 @@ def main():
     else:
         t0 = time.time()
         reposo17 = np.array(cj["reposo"])[12:29]
+        solo = None                                    # con --puntos, solo esos puntos (mucho mas rapido)
+        if a.puntos:
+            dp, ip, dg = [tuple(int(v) for v in p.split(",")) for p in a.puntos]
+            solo = {("der", "pequeno", *dp), ("izq", "pequeno", *ip), ("der", "grande", *dg)}
+            for tb_, rr in (("pequeno", dp[0]), ("pequeno", ip[0]), ("grande", dg[0])):
+                if rr not in PUNTOS_R[tb_]:
+                    PUNTOS_R[tb_] = tuple(sorted(set(PUNTOS_R[tb_]) | {rr}))
+            PUNTOS_T_ = set(PUNTOS_T) | {dp[1], ip[1], dg[1]}
+            globals()["PUNTOS_T"] = tuple(sorted(PUNTOS_T_))
         for lado in ("der", "izq"):
             PB.colocar(col, -correccion[lado])
             otra = C.mano("izq" if lado == "der" else "der")
@@ -177,12 +188,15 @@ def main():
             for tambor in ("grande", "pequeno"):
                 previas = []
                 for r, t in itertools.product(PUNTOS_R[tambor], PUNTOS_T):
+                    if solo is not None and (lado, tambor, r, t) not in solo:
+                        continue
                     x = C.tarea(lado, "punto", previas, tambor=tambor, rt=(r / 1000, t / 1000))
                     res[(lado, tambor, r, t)] = x
                     if x["ok"]:
                         previas = [np.array(x["q"])] + previas[:3]
                 ok = [(r, t) for (l_, tb, r, t), x in res.items() if l_ == lado and tb == tambor and x["ok"]]
-                print(f"  {lado} en el {tambor}: {len(ok)} de {len(PUNTOS_R[tambor]) * len(PUNTOS_T)} puntos: "
+                hechos = sum(1 for k in res if k[:2] == (lado, tambor))
+                print(f"  {lado} en el {tambor}: {len(ok)} de {hechos} puntos: "
                       + " ".join(f"({r},{t:+d})" for r, t in ok) + f"  [{time.time() - t0:.0f} s]", flush=True)
         C.E["q0"][:] = q0
     PB.colocar(col)
@@ -260,6 +274,11 @@ def main():
         salto = float(np.degrees(np.abs(post[("der", "grande")][1] - post[("der", "pequeno")][1])).max())
         candidatos.append((salto, (kp, ki, kg), post))
     candidatos.sort(key=lambda x: x[0])
+    if a.puntos:
+        quiero = [tuple(int(v) for v in p.split(",")) for p in a.puntos]
+        candidatos = [c for c in candidatos if [k[2:] for k in c[1]] == quiero]
+        if not candidatos:
+            sys.exit(f"--puntos {a.puntos}: alguno no tiene postura en la cuadricula")
     adaptados = []
     for salto, claves, post in candidatos[:40]:
         for pasar in (0.6, 0.3):

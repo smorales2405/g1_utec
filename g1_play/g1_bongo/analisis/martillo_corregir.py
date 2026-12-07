@@ -27,6 +27,7 @@ sys.path[:0] = [AQUI, BONGO, os.path.join(BONGO, "modelo")]
 import colocacion as C        # noqa: E402
 import cuerpo as CU           # noqa: E402
 import plan_bongo as PB       # noqa: E402
+import analizar_golpes as AG  # noqa: E402
 
 LADOS = {"RIGHT": "der", "LEFT": "izq"}
 TAMBORES = {"HEMBRA": "grande", "MACHO": "pequeno"}
@@ -49,11 +50,18 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--plan", required=True, help="plan con 'martillo' (analisis/martillo.py --salida-plan)")
     ap.add_argument("--sim", help="--log de sim/sim_politica.py (sin el: solo --alzada-lateral)")
-    ap.add_argument("--partitura", help="la partitura que se toco (con --sim)")
+    ap.add_argument("--partitura", help="la partitura que se toco (con --sim o --registro)")
+    ap.add_argument("--registro", help="en vez de --sim: el registro del robot (tocar_bongo_politica.py --martillo); "
+                    "donde tocan sale de las juntas medidas (la pelvis desde las piernas, --cuerpo) y --manos, en el "
+                    "cruce de las puntas con el plano del parche")
+    ap.add_argument("--estirar", type=float, default=1.0, help="con --registro: el --estirar con el que se toco (los "
+                    "desfases solo se corrigen con 1)")
     ap.add_argument("--desde", type=float, default=0.0)
     ap.add_argument("--hasta", type=float, default=None)
     ap.add_argument("--cuerpo", required=True, help="el cuerpo de trabajo del plan (como martillo.py --cuerpo)")
     ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
+    ap.add_argument("--manos", help="correccion de las manos (como martillo.py --manos): cada mano con el bongo movido "
+                    "lo que corrige su mano")
     ap.add_argument("--umbral", type=float, default=10.0, help="mm: corregir las posiciones del compas que se desvian "
                     "mas que esto")
     ap.add_argument("--despues-ms", type=float, default=10.0, help="donde se mide: este tiempo despues del contacto")
@@ -61,6 +69,8 @@ def main():
                     help="mm: en el tambor que comparten (el pequeño), la alzada de cada mano tanto mas hacia su lado "
                     "(la derecha hacia el puente, la izquierda hacia fuera; un valor: las dos); se rehacen todas sus "
                     "posturas")
+    ap.add_argument("--como", help="otro plan del martillo ya corregido (el de la simulacion): sus posturas por "
+                    "posicion del compas (con el mismo desvio) y sus desfases, sin medir aqui")
     ap.add_argument("--salida", required=True)
     a = ap.parse_args()
     plan = json.load(open(a.plan))
@@ -92,16 +102,22 @@ def main():
     q0 = C.E["q0"].copy()
     reposo17 = np.array(cj["reposo"])[12:29]
 
+    correccion = {lado: np.zeros(3) for lado in ("der", "izq")}
+    if a.manos:
+        mm_ = json.load(open(a.manos))
+        correccion = {lado: np.array(mm_["manos"][lado]["desplazamiento_mundo_mm"]) / 1000 for lado in correccion}
+
     def preparar(lado, tambor, q_base):
-        """La escena para la IK de lado: la otra mano en su reposo (como martillo.py) y la IK tirando hacia q_base."""
-        PB.colocar(json.load(open(a.medido))["colocacion"])
+        """La escena para la IK de lado: la otra mano en su reposo (como martillo.py), el bongo movido lo que corrige
+        esa mano y la IK tirando hacia q_base."""
+        PB.colocar(json.load(open(a.medido))["colocacion"], -correccion[lado])
         C.E["q0"][:] = q0
         otra = "izq" if lado == "der" else "der"
         C.E["q0"][C.mano(otra)["qadr"]] = reposo17[3:10] if otra == "izq" else reposo17[10:17]
         C.E["q0"][C.mano(lado, tambor)["qadr"]] = q_base
     pelvis0 = (m.body("pelvis").pos.copy(), m.body("pelvis").quat.copy())
-    if a.sim and not a.partitura:
-        sys.exit("--sim necesita --partitura")
+    if (a.sim or a.registro) and not a.partitura:
+        sys.exit("--sim y --registro necesitan --partitura")
     if a.sim:
         f = open(a.sim)
         cab = f.readline().strip().split(",")
@@ -146,11 +162,55 @@ def main():
         P = (d.xpos[h["cuerpo"]] + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T).mean(0)
         Cp, er, et = marco[g["tambor"]]
         medidos.append(dict(g, sim_t=fila[0], r=1000 * (P - Cp) @ er, tt=1000 * (P - Cp) @ et))
+    if a.registro:                                    # el robot: el cruce de las puntas con el plano del parche
+        tr, fase, _, qm, _, piernas = AG.leer(a.registro, piernas=True)
+        qadr17 = np.array([m.joint(n_).qposadr[0] for n_ in PB.JUNTAS])
+        cu_r = CU.Cuerpo(cj["reposo"])
+        bajadas = {"der": [], "izq": []}
+        i = 0
+        while i < len(fase):
+            p_ = fase[i].split("_")
+            if len(p_) == 3 and p_[0] in bajadas and p_[2] == "baja":
+                j = i
+                while j < len(fase) and fase[j].startswith(f"{p_[0]}_{p_[1]}_"):
+                    j += 1
+                bajadas[p_[0]].append((p_[1], i, min(j + 30, len(fase))))
+                i = j
+            else:
+                i += 1
+        k = {"der": 0, "izq": 0}
+        for g in golpes:
+            if k[g["lado"]] >= len(bajadas[g["lado"]]):
+                continue
+            tb_, i0, i1 = bajadas[g["lado"]][k[g["lado"]]]
+            k[g["lado"]] += 1
+            if tb_ != g["tambor"]:
+                sys.exit(f"registro: el golpe de {g['t']} s de la mano {g['lado']} fue al {tb_}, no al {g['tambor']}")
+            h = C.mano(g["lado"], g["tambor"])
+            Cp, er, et = marco[g["tambor"]]
+            sid = m.site(f"centro_parche_{g['tambor']}").id
+            cruce = None
+            for i in range(i0, i1):
+                CU.poner_pelvis(m, *cu_r.pelvis(np.r_[piernas[i], qm[i]]))
+                d.qpos[:] = q0
+                d.qpos[qadr17] = qm[i]
+                mujoco.mj_kinematics(m, d)
+                n_ = d.site_xmat[sid].reshape(3, 3)[:, 2]
+                P = (d.xpos[h["cuerpo"]] + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T).mean(0) + correccion[g["lado"]]
+                if (P - d.site_xpos[sid]) @ n_ - h["radios"].mean() <= 0:
+                    cruce = (tr[i], P - d.site_xpos[sid])
+                    break
+            if cruce is None:
+                print(f"  el golpe de {g['t']:.3f} s ({g['lado']}, {g['tambor']}) no llega al plano del parche")
+                continue
+            retrasos.append(cruce[0] - g["t"] * a.estirar)
+            medidos.append(dict(g, sim_t=cruce[0] + a.despues_ms / 1000, r=1000 * cruce[1] @ er,
+                                tt=1000 * cruce[1] @ et))
     CU.poner_pelvis(m, *pelvis0)
     d.qpos[:] = q0
     retraso = float(np.median(retrasos)) if retrasos else 0.0
-    if a.sim:
-        print(f"{len(medidos)} contactos emparejados con {len(golpes)} golpes de la partitura; retraso {retraso:.3f} s")
+    if a.sim or a.registro:
+        print(f"{len(medidos)} golpes medidos de {len(golpes)} de la partitura; retraso {retraso:.3f} s")
 
     # 2. por mano y tambor: la referencia (mediana) y las posiciones del compas que se desvian
     previas = {}
@@ -169,9 +229,10 @@ def main():
             desvios[f"{lado}_{tambor}@{pos}"] = dv.tolist()
             txt = (f"    golpe {pos}: r {media[0]:+.0f} t {media[1]:+.0f} mm ({np.hypot(*media):.0f} del centro), "
                    f"{np.hypot(*dv):.0f} mm de la referencia (dispersion {pg.std(0).max():.0f})")
+            ya = posturas.get(f"{lado}_{tambor}@{pos}")       # si ya tenia su postura, se corrige esa
             if np.hypot(*dv) > a.umbral and np.isfinite(plan_rt).all():
-                objetivo = plan_rt - dv
-                base = posturas[f"{lado}_{tambor}"]
+                objetivo = (np.array(ya["apunta_mm"]) if ya and "apunta_mm" in ya else plan_rt) - dv
+                base = ya or posturas[f"{lado}_{tambor}"]
                 previas = [np.array(base["q"])]
                 preparar(lado, tambor, base["q"])
                 res = C.tarea(lado, "punto", previas, tambor=tambor, rt=(objetivo[0] / 1000, objetivo[1] / 1000),
@@ -185,6 +246,31 @@ def main():
                 else:
                     txt += f" -> NO se puede apuntar a r {objetivo[0]:+.0f} t {objetivo[1]:+.0f}: {res.get('motivo')}"
             print(txt)
+
+    # 2a. lo aprendido en otro plan (--como): las mismas posiciones del compas, con su desvio, y sus desfases
+    if a.como:
+        otro = json.load(open(a.como))["martillo"]
+        for clave_p, x_ in otro["posturas"].items():
+            if "@" not in clave_p or "desvio_mm" not in x_ or clave_p in nuevas:
+                continue
+            lado, resto = clave_p.split("_", 1)
+            tambor = resto.split("@")[0]
+            base = posturas[f"{lado}_{tambor}"]
+            objetivo = np.array(mt["puntos_mm"][f"{lado}_{tambor}"], float) - np.array(x_["desvio_mm"])
+            preparar(lado, tambor, base["q"])
+            res = C.tarea(lado, "punto", [np.array(base["q"])], tambor=tambor,
+                          rt=(objetivo[0] / 1000, objetivo[1] / 1000), solo_previas=True)
+            if not res["ok"]:
+                print(f"  {clave_p} (de {os.path.basename(a.como)}): NO sale: {res.get('motivo')}")
+                continue
+            nuevas[clave_p] = dict(q=list(map(float, res["q"])), alzada=list(map(float, res["q_alzada"])),
+                                   apunta_mm=objetivo.tolist(), desvio_mm=list(x_["desvio_mm"]))
+            cambio = np.degrees(np.abs(np.array(res["q"]) - np.array(base["q"]))).max()
+            print(f"  {clave_p} (de {os.path.basename(a.como)}): apunta a r {objetivo[0]:+.0f} t {objetivo[1]:+.0f} "
+                  f"({cambio:.1f} grados de cambio)")
+        if not a.sim:
+            mt["desfase_ms"] = dict(otro.get("desfase_ms", {}))
+            mt["paso_s"], mt["compas"] = otro.get("paso_s", paso), otro.get("compas", n_compas)
 
     # 2b. las alzadas en el tambor compartido, separadas
     if a.alzada_lateral:
@@ -210,7 +296,10 @@ def main():
     # 3. desfase de tiempo de cada posicion del compas
     desfase, previo = dict(mt.get("desfase_ms", {})), mt.get("desfase_ms", {})   # si ya los compensaba, se suman
     for pos in range(1, n_compas + 1):
-        e = [(g["sim_t"] - a.despues_ms / 1000 - g["t"] - retraso) * 1000 for g in medidos if g["pos"] == pos]
+        if a.registro and a.estirar != 1.0:
+            break                                       # a otro tempo los desfases no valen: se quedan los del plan
+        e = [(g["sim_t"] - a.despues_ms / 1000 - g["t"] * (a.estirar if a.registro else 1.0) - retraso) * 1000
+             for g in medidos if g["pos"] == pos]
         if e:
             desfase[str(pos)] = float(np.mean(e)) + previo.get(str(pos), 0.0)
     print("  desfase por golpe del compas (ms; + = tarde; acumulado con el del plan): " + ", ".join(f"{p}: {v:+.0f}" for p, v in desfase.items()))

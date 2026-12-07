@@ -121,17 +121,22 @@ class BongoPolitica(TB.Bongo):
         if list(self.plan["juntas"]) != TB.JUNTAS:
             sys.exit("el plan no tiene las juntas de la cintura y los brazos en el orden de g1.py")
         comprobar_deploy(self.a.robot)
+        t0 = time.monotonic()                          # el suscriptor tarda en encontrar a deploy.py (DDS): hasta
+        while self.n_cmd[0] == 0 and time.monotonic() - t0 < 4.0:    # el primer mensaje no se cuenta (2026-12-08:
+            time.sleep(0.05)                           # contando desde el principio salian 12-34 Hz; de verdad, 50)
+        time.sleep(0.5)
         n0r, n0c = self.n_ref[0], self.n_cmd[0]
         time.sleep(2.0)
         if self.n_ref[0] - n0r:
             sys.exit(f"alguien mas publica en rt/arm_reference ({self.n_ref[0] - n0r} mensajes en 2 s): la pagina de "
                      "control del simulador, el ejemplo u otro programa. Paralo antes.")
-        # deploy.py publica a 50 Hz, pero aqui, al arrancar, se cuentan menos (2026-12-07: 28-34 Hz con deploy.py sin
-        # retrasos en su registro): solo se comprueba que este publicando. Sus pasos lentos los avisa su registro.
+        # deploy.py publica a 50 Hz (un suscriptor aparte cuenta 50), pero en este proceso, con rt/lowstate a 500 Hz, se
+        # cuentan 12-34: solo se comprueba que este publicando (sus pasos lentos los avisa su registro)
         hz_cmd = (self.n_cmd[0] - n0c) / 2.0
-        if hz_cmd < 20:
+        if hz_cmd < 5:
             sys.exit(f"rt/lowcmd a {hz_cmd:.0f} Hz: deploy.py no esta mandando al robot (esperaba ~50)")
-        aviso(f"rt/lowcmd a {hz_cmd:.0f} Hz (deploy.py; aqui se cuentan menos de 50); nadie en rt/arm_reference")
+        aviso(f"rt/lowcmd: {hz_cmd:.0f} mensajes por segundo contados aqui (deploy.py publica); nadie en "
+              "rt/arm_reference")
         q, _, _, _ = self.estado.ultimo()
         rpy = self.estado.rpy
         if np.abs(rpy[:2]).max() > INCLINACION_MAX:
@@ -325,6 +330,8 @@ def main():
                     "las posturas del plan de analisis/martillo.py")
     ap.add_argument("--estirar", type=float, default=1.0, help="ritmo con --partitura: los tiempos de la partitura por "
                     "este factor (2: a la mitad de tempo; los golpes son los mismos)")
+    ap.add_argument("--solo-alzadas", type=float, default=0.0, help="ritmo: ir a las alzadas del primer golpe de cada "
+                    "mano, quedarse tantos s sin golpear y volver")
     ap.add_argument("--descanso", type=float, default=TB.RITMO_DESCANSO, help="ritmo: s minimos quieta en la alzada "
                     "entre dos golpes de la misma mano")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "

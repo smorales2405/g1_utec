@@ -570,6 +570,11 @@ class Bongo:
             self.pila.append(base.copy())               # y a la vuelta, otra vez por la espera
         self.fase = "espera"
         self.quieto(RITMO_ASENTAR * lento)
+        if getattr(self.a, "solo_alzadas", 0):         # sin golpear: quietas en las alzadas (capturas) y vuelta
+            aviso(f"EN LAS ALZADAS DEL RITMO: {self.a.solo_alzadas:g} s quietas, sin golpear")
+            self.fase = "alzadas"
+            self.quieto(self.a.solo_alzadas)
+            return
         inicios = [int(round(t * hz)) for t in t_inicio]
         donde = ("el martillo" if martillo is not None else
                  "los centros" if punto == "centro" else "el borde de abajo")
@@ -757,6 +762,8 @@ def main():
                     "las posturas del plan de analisis/martillo.py")
     ap.add_argument("--estirar", type=float, default=1.0, help="ritmo con --partitura: los tiempos de la partitura por "
                     "este factor (2: a la mitad de tempo; los golpes son los mismos)")
+    ap.add_argument("--solo-alzadas", type=float, default=0.0, help="ritmo: ir a las alzadas del primer golpe de cada "
+                    "mano, quedarse tantos s sin golpear y volver")
     ap.add_argument("--descanso", type=float, default=RITMO_DESCANSO, help="ritmo: s minimos quieta en la alzada entre "
                     "dos golpes de la misma mano")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "

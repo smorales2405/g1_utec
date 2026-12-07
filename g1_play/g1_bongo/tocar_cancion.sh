@@ -72,7 +72,7 @@ MANOS_ULTIMA=$RES/correccion_manos_politica_ultima.json
 
 paso() { printf '\n\033[1m=== %s\033[0m\n' "$*"; }
 aviso() { printf '\033[33m>>> %s\033[0m\n' "$*"; }
-pc2() { ssh -o BatchMode=yes -o ConnectTimeout=8 "$R" "$1"; }
+pc2() { ssh -n -o BatchMode=yes -o ConnectTimeout=8 "$R" "$1"; }   # -n: que no se coma las respuestas de confirmar
 confirmar() { read -r -p "$* [Enter para seguir, Ctrl-C para salir] " _; }
 
 plan() {   # plan <cuerpo.json> <manos.json> <salida.json>
@@ -173,6 +173,15 @@ import json, sys, numpy as np
 tmp, salida = sys.argv[1], sys.argv[2]
 m = [json.load(open(f"{tmp}/bongo_{k}.json")) for k in (1, 2)]
 d = {k: m[0]["colocacion"][k] - m[1]["colocacion"][k] for k in m[0]["colocacion"]}
+acel = ["correccion_acelerometro" in x.get("comprobaciones", {}) for x in m]
+difieren = abs(d["distancia"]) > 0.006 or abs(d["inclinacion"]) > 1.0 or abs(d["giro"]) > 1.0
+if difieren and acel[0] != acel[1]:
+    # una corregida con el suelo y la otra con el acelerometro (el suelo no cuadro): vale la del suelo (2026-12-08: la
+    # del acelerometro salio 12 mm y 1,3 grados mas cerca y menos inclinada que tres con el suelo)
+    m = [m[acel.index(False)]] * 2
+    print(f"  las dos capturas difieren ({abs(d['distancia']) * 1000:.0f} mm, {abs(d['inclinacion']):.1f} grados): una se "
+          "corrigio con el acelerometro; vale la corregida con el suelo")
+    d = {k: 0.0 for k in d}
 b = m[0]
 for k in b["colocacion"]:
     b["colocacion"][k] = (m[0]["colocacion"][k] + m[1]["colocacion"][k]) / 2
