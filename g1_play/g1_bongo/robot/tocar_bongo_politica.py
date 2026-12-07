@@ -321,6 +321,12 @@ def main():
     ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
     ap.add_argument("--dinamica", action="store_true", help="ritmo con --partitura: cada golpe baja en --bajar / "
                     "velocity (mas lento, mas suave)")
+    ap.add_argument("--martillo", action="store_true", help="ritmo con --partitura: las manos en los dos tambores, con "
+                    "las posturas del plan de analisis/martillo.py")
+    ap.add_argument("--estirar", type=float, default=1.0, help="ritmo con --partitura: los tiempos de la partitura por "
+                    "este factor (2: a la mitad de tempo; los golpes son los mismos)")
+    ap.add_argument("--descanso", type=float, default=TB.RITMO_DESCANSO, help="ritmo: s minimos quieta en la alzada "
+                    "entre dos golpes de la misma mano")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
                     "velocity^esto (mas de 1: mas diferencia entre golpes suaves y fuertes)")
     ap.add_argument("--temp-max", type=float, default=TEMP_VUELTA, help="C: si un motor de los brazos pasa de esto, "

@@ -41,6 +41,10 @@ PUNTOS_T = (-60, -45, -30, -15, 0, 15, 30, 45, 60)
 PASO = 60.0 / 119 / 2
 COMPAS = [("der", "pequeno"), ("izq", "pequeno"), ("der", "pequeno"), ("izq", "pequeno"), ("der", "pequeno"),
           ("izq", "pequeno"), ("der", "grande"), ("izq", "grande")]
+# adaptado (2026-12-07, elegido por el usuario): la izquierda no va al grande (las manos se cruzarian al volver); su
+# golpe 8 suena en el pequeño. La derecha toca el pequeño (mitad del puente) y el grande (mitad del puente).
+COMPAS_ADAPTADO = COMPAS[:7] + [("izq", "pequeno")]
+REMAPEO_ADAPTADO = {"izq_grande": "izq_pequeno"}
 GOLPE = dict(bajar=0.15, subir=0.30, pasar=0.6)        # el golpe abierto de ahora: acelera al bajar, rebota al subir
 MEJORES = 4                                            # parejas de cada tambor que se prueban en el compas
 ALTO_PASO = 0.12                                       # m: el punto de paso de la vuelta, sobre la mitad del camino
@@ -134,6 +138,8 @@ def main():
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "martillo_geometria.json"))
     ap.add_argument("--plan", help="plan de plan_bongo.py (los caminos de ida y vuelta) para --salida-plan")
     ap.add_argument("--salida-plan", help="el plan del martillo (con --plan)")
+    ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
+                    "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
     med = json.load(open(a.medido))
     col = med["colocacion"]
@@ -240,17 +246,56 @@ def main():
                    parejas=parejas), open(a.salida, "w"), indent=1, default=float)
     print(f"\n{a.salida}")
 
-    # 4. el plan del martillo
+    # 4. el martillo adaptado: la izquierda siempre en el pequeño (mitad de fuera); la derecha en el pequeño y en el
+    #    grande, las dos en la mitad del puente (un salto corto). Sin cruces.
+    global COMPAS
+    COMPAS = COMPAS_ADAPTADO
+    der_p = [k for k in res if k[:2] == ("der", "pequeno") and res[k]["ok"]]
+    izq_p = [k for k in res if k[:2] == ("izq", "pequeno") and res[k]["ok"] and k[3] <= -30]
+    der_g = [k for k in res if k[:2] == ("der", "grande") and res[k]["ok"] and k[3] <= -15]
+    candidatos = []
+    for kp, ki, kg in itertools.product(der_p, izq_p, der_g):
+        post = {("der", "pequeno"): kp, ("izq", "pequeno"): ki, ("der", "grande"): kg, ("izq", "grande"): ki}
+        post = {k: (np.array(res[v]["q"]), np.array(res[v]["q_alzada"])) for k, v in post.items()}
+        salto = float(np.degrees(np.abs(post[("der", "grande")][1] - post[("der", "pequeno")][1])).max())
+        candidatos.append((salto, (kp, ki, kg), post))
+    candidatos.sort(key=lambda x: x[0])
+    adaptados = []
+    for salto, claves, post in candidatos[:40]:
+        for pasar in (0.6, 0.3):
+            dm, db, cuando, choques = compas(m, d, post, {}, hd, hi, dict(GOLPE, pasar=pasar))
+            adaptados.append(dict(claves=[list(c) for c in claves], salto_grados=salto, pasar=pasar, manos_mm=dm * 1000,
+                                  brazos_mm=db * 1000, cuando_s=cuando, choques=choques,
+                                  postura={f"{l_}_{tb}": [x.tolist() for x in v] for (l_, tb), v in post.items()
+                                           if (l_, tb) != ("izq", "grande")}))
+    adaptados.sort(key=lambda c: (len(c["choques"]) > 0, -min(c["manos_mm"], c["brazos_mm"]), c["salto_grados"]))
+    print("\n  el martillo adaptado (la izquierda siempre en el pequeño; su golpe 8 en el pequeño):")
+    for c in adaptados[:5]:
+        kp, ki, kg = c["claves"]
+        print(f"    der pequeno {tuple(kp[2:])}, izq pequeno {tuple(ki[2:])}, der grande {tuple(kg[2:])}, pasar "
+              f"{c['pasar']}: salto de la derecha {c['salto_grados']:.0f} grados; manos a {c['manos_mm']:.0f} mm, brazos "
+              f"a {c['brazos_mm']:.0f} mm" + (f"; CHOCA {c['choques'][:2]}" if c["choques"] else ""))
+
+    # 5. el plan del martillo
     if a.plan and a.salida_plan:
-        mejor = compases[0]
         plan = json.load(open(a.plan))
-        plan["martillo"] = dict(
-            puntos_mm=dict(pequeno=mejor["pequeno"], grande=mejor["grande"]), pasar=mejor["pasar"],
-            alto_paso_m=ALTO_PASO, manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
-            posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via=mejor["via"])
+        if a.exacto:
+            mejor = compases[0]
+            plan["martillo"] = dict(
+                modo="exacto", puntos_mm=dict(pequeno=mejor["pequeno"], grande=mejor["grande"]), pasar=mejor["pasar"],
+                alto_paso_m=ALTO_PASO, manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"],
+                choques=mejor["choques"], remapeo={},
+                posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via=mejor["via"])
+        else:
+            mejor = adaptados[0]
+            plan["martillo"] = dict(
+                modo="adaptado", puntos_mm={f"{k[0]}_{k[1]}": k[2:] for k in mejor["claves"]}, pasar=mejor["pasar"],
+                manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
+                remapeo=REMAPEO_ADAPTADO, salto_grados=mejor["salto_grados"],
+                posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via={})
         json.dump(plan, open(a.salida_plan, "w"), indent=1)
-        print(f"plan del martillo: {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, brazos a "
-              f"{mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
+        print(f"plan del martillo ({plan['martillo']['modo']}): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, "
+              f"brazos a {mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
 
 
 if __name__ == "__main__":

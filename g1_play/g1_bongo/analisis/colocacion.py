@@ -70,6 +70,9 @@ estirado hacia el bongo, eso pide ~40 grados de codo y ~25 de muñeca: con deplo
 mano llega a ~0.2 m/s). "giro": las puntas suben ALZADA con el menor movimiento de las juntas y la mano gira (como
 quien toca, de muñeca y codo), hasta GIRO_MAX; en el contacto la postura es la misma."""
 GIRO_MAX = np.radians(35)
+# la alzada, ademas, tantos m a lo ancho del parche (t, hacia la derecha del robot), por (mano, tambor): en el martillo
+# las dos manos comparten el pequeño y en el aire se acercan; asi cada una sube hacia su lado (martillo_corregir.py)
+ALZADA_LATERAL = {}
 MANOS = {"der": ("right", "grande"), "izq": ("left", "pequeno")}
 PUNTOS = ("centro", "borde")
 
@@ -295,10 +298,11 @@ def camino(h, qa, qb, final=True):
     return []
 
 
-def tarea(clave, punto, previas, tambor=None, rt=None):
+def tarea(clave, punto, previas, tambor=None, rt=None, solo_previas=False):
     """Resuelve una tarea en la colocacion actual del stand. -> dict con ok, motivo, posturas y metricas.
     Con tambor, la mano en ese parche (mano()); con rt = (r, t) en m, el centro de las puntas ahi: r desde el centro
-    hacia el robot y t a lo ancho (n x r: hacia la derecha del robot), en vez de "centro" o "borde"."""
+    hacia el robot y t a lo ancho (n x r: hacia la derecha del robot), en vez de "centro" o "borde". Con solo_previas,
+    solo desde las previas (para quedarse cerca de una postura conocida, sin saltar a otra configuracion del brazo)."""
     m, d = E["m"], E["d"]
     h = mano(clave, tambor)
     lado = MANOS[clave][0]
@@ -319,7 +323,7 @@ def tarea(clave, punto, previas, tambor=None, rt=None):
     cm = h["centros"].mean(0)
     p_obj_c = T + h["radios"].mean() * n
     candidatos = [q for q in previas if q is not None]
-    for e, s in ((er, 1), (er, -1), (et, 1), (et, -1)):
+    for e, s in () if solo_previas and candidatos else ((er, 1), (er, -1), (et, 1), (et, -1)):
         R_obj = orientacion_semilla(h, n, e, s)
         p_obj = p_obj_c - R_obj @ cm
         mejor = min((resolver(residuos_pose, q0, h, p_obj, R_obj, cm) for q0 in semillas_brazo(h, lado)),
@@ -360,12 +364,13 @@ def tarea(clave, punto, previas, tambor=None, rt=None):
             motivo = "choca: " + ", ".join(choques[:2])
             continue
         # alzada: las puntas ALZADA mas arriba a lo largo de n (la mano sin girar, o con "giro" lo que haga falta)
+        arriba = ALZADA * n + ALZADA_LATERAL.get((clave, h["tambor"]), 0.0) * et
         if GOLPE == "giro":
-            qa, _ = resolver(residuos_puntas, q, h, p + Rh @ cm + ALZADA * n, cm, q.copy())
+            qa, _ = resolver(residuos_puntas, q, h, p + Rh @ cm + arriba, cm, q.copy())
         else:
-            qa, _ = resolver(residuos_pose, q, h, p + ALZADA * n, Rh, cm)
+            qa, _ = resolver(residuos_pose, q, h, p + arriba, Rh, cm)
         pa, Ra = pose_mano(h, qa)
-        e_pos = np.linalg.norm((pa + Ra @ cm) - (p + ALZADA * n + Rh @ cm))
+        e_pos = np.linalg.norm((pa + Ra @ cm) - (p + arriba + Rh @ cm))
         e_rot = np.arccos(np.clip((np.trace(Rh.T @ Ra) - 1) / 2, -1, 1))
         if e_pos > TOL_CENTRO or e_rot > (GIRO_MAX if GOLPE == "giro" else TOL_GIRO):
             motivo = f"alzada {e_pos * 1000:.0f}mm {np.degrees(e_rot):.0f}gr"

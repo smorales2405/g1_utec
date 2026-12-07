@@ -99,17 +99,31 @@ TOQUE = dict(bajar=2.0, subir=1.5, cambio=1.5, pasar=0.10)
 GOLPE = dict(bajar=0.25, quieto=0.10, subir=0.30, cambio=0.35)            # pasar: --pasar (0.25 por defecto)
 PATRON = [("der", "centro"), ("izq", "centro"), ("der", "borde"), ("izq", "borde")]
 RITMO_DESCANSO = 0.15                    # s: en la etapa ritmo, cada mano quieta en su alzada entre dos golpes suyos
+                                         # (--descanso: en el martillo cada mano golpea cada 0.504 s)
+PROPIO = {"der": "grande", "izq": "pequeno"}
+TIPOS_GOLPE = ("ABIERTO", "SUAVE")       # de la partitura: SUAVE, la mano se queda QUIETO_SUAVE s en el parche
+QUIETO_SUAVE = 0.05
+CAMBIO_MARGEN = 0.03                     # s: al cambiar de tambor, la mano llega a la alzada nueva este tiempo antes
+CAMBIO_MAX = 0.35                        # s: y no tarda mas (mas lenta, sale del parche arrastrandose: otro contacto)
 RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera antes del primer golpe del ritmo: el brazo
                                          # (0.11 s de retraso) y el cuerpo (con la politica, la pelvis se va atras) se
                                          # asientan; sin esto, en la simulacion el primer golpe no llego al parche
 
 
 def secuencia_ritmo(a):
-    """Golpes de la etapa ritmo: lista de (t en s desde el primero, mano, intensidad, t en la partitura).
+    """Golpes de la etapa ritmo: lista de (t en s desde el primero, mano, intensidad, t en la partitura, tambor, tipo,
+    clave de su postura en el plan del martillo, desfase en s: lo que ese golpe llega tarde, que se adelanta).
+    Con --martillo (el plan de analisis/martillo.py), una mano puede tocar el tambor del otro lado: las posturas y el
+    remapeo de golpes salen del plan (el martillo adaptado: la izquierda no va al grande).
     Con --partitura, los de un JSON (robots.unitree_g1_bongo, o una lista: time_s, hand RIGHT / LEFT, action HEMBRA /
     MACHO, velocity) con time_s entre --desde y --hasta; time_s es cuando debe sonar, y como todos los golpes tardan lo
     mismo en llegar (la misma postura y el mismo golpe en cada mano) se respetan los intervalos entre ellos. Sin
     --partitura, --patron (o --golpes alternando desde G), uno cada --periodo s."""
+    martillo = None
+    if getattr(a, "martillo", False):
+        martillo = json.load(open(a.plan)).get("martillo")
+        if martillo is None or not getattr(a, "partitura", None):
+            sys.exit("--martillo: hace falta --partitura y un plan con 'martillo' (analisis/martillo.py --salida-plan)")
     if getattr(a, "partitura", None):
         datos = json.load(open(a.partitura))
         lista = datos["robots"]["unitree_g1_bongo"] if isinstance(datos, dict) else datos
@@ -119,19 +133,34 @@ def secuencia_ritmo(a):
             if t < a.desde - 1e-9 or (a.hasta is not None and t > a.hasta + 1e-9):
                 continue
             lado = {"RIGHT": "der", "LEFT": "izq"}.get(str(g.get("hand", "")).upper())
-            tambor = {"HEMBRA": "der", "MACHO": "izq"}.get(str(g.get("action", "")).upper())
+            tambor = {"HEMBRA": "grande", "MACHO": "pequeno"}.get(str(g.get("action", "")).upper())
             if lado is None or tambor is None:
                 sys.exit(f"partitura: golpe en {t} s con hand={g.get('hand')} y action={g.get('action')}: se espera "
                          "RIGHT / LEFT y HEMBRA / MACHO")
-            if lado != tambor:
-                sys.exit(f"partitura: en {t} s la mano {g['hand']} toca el {g['action']}; aqui cada mano toca solo su "
-                         "tambor (derecha HEMBRA, izquierda MACHO)")
-            sel.append((t, lado, float(g.get("velocity", 1.0))))
+            tipo = str(g.get("stroke", "ABIERTO")).upper()
+            if tipo not in TIPOS_GOLPE:
+                sys.exit(f"partitura: golpe en {t} s de tipo {tipo}: se esperan {', '.join(TIPOS_GOLPE)}")
+            if martillo is not None:                    # --martillo: el remapeo del plan y sus posturas
+                lado, tambor = martillo.get("remapeo", {}).get(f"{lado}_{tambor}", f"{lado}_{tambor}").split("_")
+                if f"{lado}_{tambor}" not in martillo["posturas"]:
+                    sys.exit(f"partitura: en {t} s la mano {lado} en el {tambor}: el plan del martillo no lo tiene")
+            elif tambor != PROPIO[lado]:
+                sys.exit(f"partitura: en {t} s la mano {g['hand']} toca el {g['action']}; sin --martillo cada mano "
+                         "toca solo su tambor (derecha HEMBRA, izquierda MACHO)")
+            clave, desfase = f"{lado}_{tambor}", 0.0
+            if martillo is not None:                    # la postura y el desfase de su posicion en el compas
+                pos = int(round(t / martillo.get("paso_s", 60.0 / 119 / 2))) % martillo.get("compas", 8) + 1
+                if f"{clave}@{pos}" in martillo["posturas"]:
+                    clave = f"{clave}@{pos}"
+                desfase = martillo.get("desfase_ms", {}).get(str(pos), 0.0) / 1000
+            sel.append((t, lado, float(g.get("velocity", 1.0)), tambor, tipo, clave, desfase))
         if not sel:
             sys.exit(f"partitura: ningun golpe con time_s entre {a.desde} y {a.hasta}")
         sel.sort()
-        return [(t - sel[0][0], lado, v, t) for t, lado, v in sel]
-    return [(k * a.periodo, lado, 1.0, k * a.periodo) for k, lado in enumerate(patron_ritmo(a))]
+        e = getattr(a, "estirar", 1.0)                  # --estirar: la partitura mas lenta (los golpes, iguales)
+        return [((t - sel[0][0]) * e, lado, v, t, tambor, tipo, clave, dsf) for t, lado, v, tambor, tipo, clave, dsf in sel]
+    return [(k * a.periodo, lado, 1.0, k * a.periodo, PROPIO[lado], "ABIERTO", f"{lado}_{PROPIO[lado]}", 0.0)
+            for k, lado in enumerate(patron_ritmo(a))]
 
 
 def patron_ritmo(a):
@@ -150,12 +179,14 @@ def tiempos_ritmo(golpe, a, seq):
     del camino) se iguala para todos."""
     tb = golpe["bajar"] * a.lento
     gamma = getattr(a, "dinamica_exp", 1.0)
-    bajadas = [tb / max(v, 0.3) ** gamma if getattr(a, "dinamica", False) else tb for _, _, v, _ in seq]
+    bajadas = [tb / max(s_[2], 0.3) ** gamma if getattr(a, "dinamica", False) else tb for s_ in seq]
+    quietos = [max(golpe["quieto"], QUIETO_SUAVE) * a.lento if s_[5] == "SUAVE" else golpe["quieto"] * a.lento
+               for s_ in seq]
     s = 1.0 / (1.0 + a.pasar)                                   # donde toca, en la bajada de la consigna
     frac = np.sqrt(s) if golpe.get("forma") == "acelera" else np.arccos(1.0 - 2.0 * s) / np.pi
     llegada = [frac * b for b in bajadas]
-    inicios = [t + max(llegada) - l for (t, _, _, _), l in zip(seq, llegada)]
-    return bajadas, inicios
+    inicios = [s_[0] + max(llegada) - l - s_[7] for s_, l in zip(seq, llegada)]
+    return bajadas, quietos, inicios
 
 
 def comprobar_ritmo(golpe, a):
@@ -163,17 +194,18 @@ def comprobar_ritmo(golpe, a):
     if not getattr(a, "partitura", None) and not 0.3 <= a.periodo <= 3.0:
         sys.exit("--periodo de 0.3 a 3 s")
     seq = secuencia_ritmo(a)
-    bajadas, inicios = tiempos_ritmo(golpe, a, seq)
+    bajadas, quietos, inicios = tiempos_ritmo(golpe, a, seq)
+    descanso = getattr(a, "descanso", RITMO_DESCANSO)
     if max(bajadas) > 0.6:
         sys.exit(f"ritmo: con --dinamica la bajada mas lenta seria {max(bajadas):.2f} s (como mucho 0.6)")
     for lado in set(s[1] for s in seq):
         k = [i for i, s in enumerate(seq) if s[1] == lado]
         for i, j in zip(k, k[1:]):
-            dur = bajadas[i] + (golpe["quieto"] + golpe["subir"]) * a.lento
-            if inicios[i] + dur + RITMO_DESCANSO > inicios[j] + 1e-9:
-                sys.exit(f"ritmo: el golpe {i + 1} (mano {lado}) dura {dur:.2f} s y el siguiente de esa mano empieza "
-                         f"{inicios[j] - inicios[i]:.2f} s despues (hace falta {dur + RITMO_DESCANSO:.2f}): --periodo "
-                         "mayor, otro --patron o --lento menor")
+            dur = bajadas[i] + quietos[i] + golpe["subir"] * a.lento
+            if inicios[i] + dur + descanso > inicios[j] + 1e-9:
+                sys.exit(f"ritmo: el golpe {i + 1} (mano {lado}, {seq[i][5].lower()}) dura {dur:.2f} s y el siguiente de "
+                         f"esa mano empieza {inicios[j] - inicios[i]:.2f} s despues (hace falta {dur + descanso:.2f}): "
+                         "--periodo mayor, otro --patron, --lento menor, --bajar / --subir menores o --descanso menor")
     return seq
 
 
@@ -495,67 +527,100 @@ class Bongo:
         self.volver("fin de la etapa")
 
     def ritmo(self, espera):
-        """Golpes en --punto (centro o borde), en el orden de --patron, uno cada --periodo s.
-        Cada golpe, como en la etapa golpes (bajar acelerando si GOLPE lo dice, quieto abajo, subir), en su propio
-        reloj: el de una mano empieza mientras la otra todavia sube. La fase del registro es la de la mano que baja o
-        esta abajo (si no, la que sube), para analisis/analizar_golpes.py."""
+        """Golpes en --punto (centro o borde), en el orden de --patron (o de --partitura), uno cada --periodo s. Cada
+        golpe baja de su alzada (acelerando si GOLPE lo dice), se queda abajo (los SUAVE, QUIETO_SUAVE s) y sube (rebote
+        o suave) hacia la alzada del golpe siguiente de esa mano, que con --martillo puede ser del otro tambor; ahi
+        espera. Los de una mano se solapan con los de la otra. La fase del registro es la de la mano que baja o esta
+        abajo (si no, la que sube): <mano>_<punto o tambor>_<baja | abajo | sube>."""
         p, lento, hz = self.GOLPE, self.a.lento, self.hz
-        tb, ta, ts = p["bajar"] * lento, p["quieto"] * lento, p["subir"] * lento
-        dur = tb + ta + ts                              # (con --dinamica, la bajada de cada golpe: tiempos_ritmo)
+        ts = p["subir"] * lento
+        seq = secuencia_ritmo(self.a)
+        bajadas, quietos, t_inicio = tiempos_ritmo(p, self.a, seq)
         punto = self.a.punto
-        alzada, abajo = {}, {}
-        for lado in LADO:
-            qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
-            alzada[lado], abajo[lado] = qa, qc + self.a.pasar * (qc - qa)
+        martillo = self.plan.get("martillo") if getattr(self.a, "martillo", False) else None
+
+        def posturas(lado, clave):
+            if martillo is not None:
+                x = martillo["posturas"][clave]
+                qa, qc = np.array(x["alzada"]), np.array(x["q"])
+            else:
+                qa, qc = self.postura(lado, punto, "alzada"), self.postura(lado, punto, "q")
+            return qa, qc + self.a.pasar * (qc - qa)
+        alz, aba = zip(*[posturas(s[1], s[6]) for s in seq])
+        etiqueta = [s[4] if martillo is not None else punto for s in seq]
+        por_mano = {lado: [k for k, s in enumerate(seq) if s[1] == lado] for lado in LADO}
+        siguiente = {}
+        for ks in por_mano.values():
+            for i, k in enumerate(ks):
+                siguiente[k] = ks[i + 1] if i + 1 < len(ks) else k
+        # al cambiar de tambor, la subida usa todo el tiempo libre (hasta CAMBIO_MARGEN s antes de que empiece el golpe
+        # siguiente de esa mano): menos aceleracion lateral, menos giro del torso (en la simulacion, sin esto, la otra
+        # mano se desviaba 2 cm)
+        subidas = []
+        for k in range(len(seq)):
+            j = siguiente[k]
+            libre = t_inicio[j] - t_inicio[k] - bajadas[k] - quietos[k] - CAMBIO_MARGEN
+            subidas.append(max(ts, min(libre, CAMBIO_MAX)) if j != k and seq[j][4] != seq[k][4] else ts)
         base = espera.copy()
-        for lado in LADO:
-            base = self.con(base, lado, alzada[lado])
+        for lado, ks in por_mano.items():
+            if ks:
+                base = self.con(base, lado, alz[ks[0]])
         if np.abs(base - espera).max() > 1e-6:          # la espera es la alzada del centro de las dos manos
-            self.trasladar(base, f"a las alzadas del {punto}")   # (camino comprobado en el plan: centro <-> borde)
+            self.trasladar(base, "a las alzadas del ritmo")   # (centro <-> borde: camino comprobado en el plan)
             self.pila.append(base.copy())               # y a la vuelta, otra vez por la espera
         self.fase = "espera"
         self.quieto(RITMO_ASENTAR * lento)
-        seq = secuencia_ritmo(self.a)
-        manos = [s[1] for s in seq]
-        bajadas, t_inicio = tiempos_ritmo(p, self.a, seq)
         inicios = [int(round(t * hz)) for t in t_inicio]
-        donde = "los centros" if punto == "centro" else "el borde de abajo"
-        golpe_txt = (f"cada golpe {dur:.2f} s (bajar {tb:.2f}"
+        donde = ("el martillo" if martillo is not None else
+                 "los centros" if punto == "centro" else "el borde de abajo")
+        golpe_txt = (f"bajar {p['bajar'] * lento:.2f}"
                      + (f" / velocity: de {min(bajadas):.3f} a {max(bajadas):.3f}" if getattr(self.a, "dinamica", False)
-                        else "") + f", abajo {ta:.2f}, subir {ts:.2f}"
-                     f"{', rebote' if p.get('subida') == 'rebote' else ''}), --pasar {self.a.pasar:g}")
+                        else "") + f", abajo {min(quietos):.2f}-{max(quietos):.2f}, subir {ts:.2f}"
+                     + (", rebote" if p.get("subida") == "rebote" else "") + f", --pasar {self.a.pasar:g}")
         if getattr(self.a, "partitura", None):
             aviso(f"ritmo: partitura {os.path.basename(self.a.partitura)}, {len(seq)} golpes en {donde}, de "
                   f"{seq[0][3]:.3f} a {seq[-1][3]:.3f} s de la partitura; {golpe_txt}")
         else:
-            aviso(f"ritmo: {len(manos)} golpes en {donde}, uno cada {self.a.periodo:g} s, "
-                  f"{''.join('G' if m == 'der' else 'P' for m in manos)}; {golpe_txt}")
+            aviso(f"ritmo: {len(seq)} golpes en {donde}, uno cada {self.a.periodo:g} s, "
+                  f"{''.join('G' if s[1] == 'der' else 'P' for s in seq)}; {golpe_txt}")
         self.golpeando = True
-        n_fin = max(n0 + int(round((b + ta + ts + 0.3) * hz)) for n0, b in zip(inicios, bajadas))
+        n_fin = max(n0 + int(round((b + qq + s_ + 0.3) * hz)) for n0, b, qq, s_ in zip(inicios, bajadas, quietos, subidas))
+        actual = {lado: -1 for lado in LADO}            # el ultimo golpe empezado de cada mano (indice en por_mano)
         for n in range(1, n_fin + 1):
             q = base.copy()
             fases = {}
-            for k, (n0, lado) in enumerate(zip(inicios, manos)):
-                tb = bajadas[k]
-                dur = tb + ta + ts
-                if n == n0 + 1:
-                    aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}" + (f"; partitura {seq[k][3]:.3f} s, velocity "
-                                                                    f"{seq[k][2]:g}" if self.a.partitura else ""))
-                tau = (n - n0) / hz
-                if not 0.0 < tau <= dur:
+            for lado, ks in por_mano.items():
+                if not ks:
                     continue
+                while actual[lado] + 1 < len(ks) and inicios[ks[actual[lado] + 1]] < n:
+                    actual[lado] += 1
+                    k = ks[actual[lado]]
+                    aviso(f"golpe {k + 1}: mano {NOMBRE[lado]}" + (f" en el {seq[k][4]}" if martillo is not None else "")
+                          + (f"; partitura {seq[k][3]:.3f} s, {seq[k][5].lower()}, velocity {seq[k][2]:g}"
+                             if self.a.partitura else ""))
+                if actual[lado] < 0:
+                    q = self.con(q, lado, alz[ks[0]])
+                    continue
+                k = ks[actual[lado]]
+                tb, qq, ts = bajadas[k], quietos[k], subidas[k]
+                tau = (n - inicios[k]) / hz
+                destino = alz[siguiente[k]]
                 if tau <= tb:
                     s = (tau / tb) ** 2 if p.get("forma") == "acelera" else suave(tau / tb)
-                    q7, fases[lado] = alzada[lado] + (abajo[lado] - alzada[lado]) * s, "baja"
-                elif tau <= tb + ta:
-                    q7, fases[lado] = abajo[lado], "abajo"
-                else:                                    # rebote: sale rapido del parche (para que resuene)
-                    u = (tau - tb - ta) / ts
+                    q7, fases[lado] = alz[k] + (aba[k] - alz[k]) * s, "baja"
+                elif tau <= tb + qq:
+                    q7, fases[lado] = aba[k], "abajo"
+                elif tau <= tb + qq + ts:                # rebote: sale rapido del parche (para que resuene)
+                    u = (tau - tb - qq) / ts
                     s = 1.0 - (1.0 - u) ** 2 if p.get("subida") == "rebote" else suave(u)
-                    q7, fases[lado] = abajo[lado] + (alzada[lado] - abajo[lado]) * s, "sube"
+                    q7, fases[lado] = aba[k] + (destino - aba[k]) * s, "sube"
+                else:
+                    q7 = destino
+                if lado in fases:
+                    fases[lado] = (etiqueta[k], fases[lado])
                 q = self.con(q, lado, q7)
-            golpeando = [l for l, f in fases.items() if f != "sube"] or list(fases)
-            self.fase = f"{golpeando[0]}_{punto}_{fases[golpeando[0]]}" if golpeando else "pausa"
+            golpeando = [l for l, f in fases.items() if f[1] != "sube"] or list(fases)
+            self.fase = f"{golpeando[0]}_{fases[golpeando[0]][0]}_{fases[golpeando[0]][1]}" if golpeando else "pausa"
             self.q_des = q
             self.enviar()
         self.golpeando = False
@@ -688,6 +753,12 @@ def main():
     ap.add_argument("--hasta", type=float, default=None, help="ritmo con --partitura: s de la partitura hasta")
     ap.add_argument("--dinamica", action="store_true", help="ritmo con --partitura: cada golpe baja en --bajar / "
                     "velocity (mas lento, mas suave)")
+    ap.add_argument("--martillo", action="store_true", help="ritmo con --partitura: las manos en los dos tambores, con "
+                    "las posturas del plan de analisis/martillo.py")
+    ap.add_argument("--estirar", type=float, default=1.0, help="ritmo con --partitura: los tiempos de la partitura por "
+                    "este factor (2: a la mitad de tempo; los golpes son los mismos)")
+    ap.add_argument("--descanso", type=float, default=RITMO_DESCANSO, help="ritmo: s minimos quieta en la alzada entre "
+                    "dos golpes de la misma mano")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
                     "velocity^esto (mas de 1: mas diferencia entre golpes suaves y fuertes)")
     ap.add_argument("--registro-hz", type=float, default=50.0, help="frecuencia del registro (como mucho 250)")

@@ -873,10 +873,47 @@ punto de cualquier parche):
   pequeño (la derecha tiene que pasar sobre la izquierda, que está tocando el grande, y luego al revés), con −35 a −44
   mm de penetración, también pasando por puntos de paso 12 cm más altos. A 0,252 s entre golpes las manos tienen que
   alternarse, así que con este patrón el cruce no se evita con otro reparto de manos.
-- **Sin cruces, cambiando un golpe por compás:** la izquierda siempre en el pequeño (mitad de fuera), y la derecha en el
-  pequeño (mitad del puente) y en el grande (mitad del puente, un salto de 11–15°); el golpe 8 pasa a ser en el pequeño.
-  Ahí no choca nada y las manos quedan a 19–22 mm como poco, con `pasar` 0,3 (con 0,6 los golpes cerca del aro rozan el
-  casco del pequeño).
+- **Sin cruces, cambiando un golpe por compás (el «martillo adaptado», elegido):** la izquierda siempre en el pequeño
+  (mitad de fuera), y la derecha en el pequeño (mitad del puente) y en el grande (mitad del puente, un salto de 11–15°);
+  el golpe 8 (izquierda, grande) pasa a ser en el pequeño. En cinemática no choca nada y las manos quedan a 19–22 mm como
+  poco (con `pasar` 0,6 las puntas pasan unos mm por el casco del pequeño solo por debajo del parche: en la simulación
+  dinámica no lo tocan).
+
+### El martillo adaptado en la simulación con la política (2026-12-07)
+
+`tocar_bongo_politica.py --etapa ritmo --partitura ... --martillo`: cada golpe con su mano, su tambor (con el remapeo
+del plan), su tipo (`SUAVE`: la mano se queda 50 ms abajo) y su intensidad (`--dinamica`). La mano que cambia de tambor
+viaja durante la subida, estirada hasta 0,35 s (si no, el torso gira y la otra mano se desvía), y `--estirar 2` toca la
+partitura a la mitad de tempo con los mismos golpes. Con el retraso del brazo del robot (`--latencia-ms 70`) y el límite
+de 3 rad/s de `deploy.py` (sin tocarlo):
+
+| Martillo adaptado, simulación | Resultado |
+|---|---|
+| Golpes en su tambor (canción entera, 501) | **501 / 501** (solo los parches) |
+| Respecto a la partitura | dispersión **5,4 ms**, como mucho 15 ms, sin retraso acumulado |
+| Distancia mínima entre las manos | **14 mm** |
+| Velocidad al tocar | 0,67–0,92 m/s, 22–36 N |
+| Giro de la pelvis | como mucho 2,8° |
+| Error de seguimiento | como mucho 24° (no salta la vuelta automática) |
+
+Cómo se llegó, y lo que hace cada paso:
+1. `analisis/martillo.py --plan plan.json --salida-plan plan_martillo.json`: el plan del martillo adaptado (posturas de
+   cada mano en cada tambor, el remapeo del golpe 8).
+2. Tocarlo en la simulación (`sim/sim_politica.py --log sim.csv --latencia-ms 70`) y
+   `analisis/martillo_corregir.py --sim sim.csv --partitura ...`: mide dónde tocan las puntas en cada golpe y
+   1. a las posiciones del compás que caen a más de 10 mm de las demás de esa mano les da su propia postura
+      (`izq_pequeno@6`: el golpe 6 de la izquierda caía 17 mm hacia el aro mientras la derecha salía hacia el grande);
+   2. guarda el desfase de tiempo de cada posición del compás, que el reproductor adelanta o atrasa (de 11 a 5 ms de
+      dispersión).
+3. `--alzada-lateral 15`: en el pequeño, las dos manos se acercan en el aire (puntas a 30–60 mm del parche), no al
+   tocar. Las alzadas, 15 mm hacia el lado de cada mano, dejan las manos a 14 mm como poco (antes 5–10). Con 25 mm quedan
+   a 17 mm, pero la derecha cae a 85–90 mm del centro del pequeño, en el aro. Solo con la izquierda, a 9 mm.
+
+El plan resultante (con el cuerpo de la simulación) es `analisis/resultados/plan_martillo_sim.json`.
+
+En el robot falta todo: el plan con el cuerpo y las manos medidos en la espera, una espera con las manos en sus alzadas
+del martillo (para ver con la cámara cuánto espacio queda de verdad entre ellas) y probarlo por partes, primero más lento
+(`--estirar 2`, luego 1,5 y 1).
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
@@ -986,10 +1023,13 @@ g1_bongo/
 │   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
+│   ├── martillo.py             el martillo (partitura extendida): alcance, espacio entre manos, plan adaptado
+│   ├── martillo_corregir.py    el martillo: postura y desfase por golpe del compás, alzadas separadas
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py y audio/
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
 │                               bongo_medido.json (el bongo real medido) y, con la política (§5c),
-│                               colocacion_politica.json, cuerpo_sim_politica.json y plan_politica_sim.json
+│                               colocacion_politica.json, cuerpo_sim_politica.json, plan_politica_sim.json
+│                               y plan_martillo_sim.json
 ├── sim/
 │   ├── sim_bongo.py            simulador: MuJoCo + rt/arm_sdk + rt/lowstate + contactos
 │   ├── sim_politica.py         §5c: el simulador de la política (su paquete) con el bongo (~/venvs/g1sim)
