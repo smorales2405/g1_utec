@@ -31,6 +31,7 @@ import analizar_golpes as AG  # noqa: E402
 
 LADOS = {"RIGHT": "der", "LEFT": "izq"}
 TAMBORES = {"HEMBRA": "grande", "MACHO": "pequeno"}
+SALTO_MAX = 15.0        # grados: una postura corregida que cambia mas que esto salta a otra postura del brazo: no vale
 
 
 def contactos(x, c, lado, separacion=0.12):
@@ -71,6 +72,8 @@ def main():
                     "posturas")
     ap.add_argument("--como", help="otro plan del martillo ya corregido (el de la simulacion): sus posturas por "
                     "posicion del compas (con el mismo desvio) y sus desfases, sin medir aqui")
+    ap.add_argument("--centrar", action="store_true", help="ademas, que cada mano en cada tambor caiga de media donde "
+                    "apunta el plan: su postura y las de sus posiciones del compas, movidas lo que se desvia su mediana")
     ap.add_argument("--salida", required=True)
     a = ap.parse_args()
     plan = json.load(open(a.plan))
@@ -222,6 +225,25 @@ def main():
         plan_rt = np.array(mt["puntos_mm"].get(f"{lado}_{tambor}", [np.nan, np.nan]), float)
         print(f"  {lado} en el {tambor}: {len(sel)} golpes, caen en r {ref[0]:+.0f} t {ref[1]:+.0f} mm "
               f"({np.hypot(*ref):.0f} mm del centro; el plan apuntaba a {plan_rt.tolist()})")
+        corre = (ref - plan_rt) if a.centrar and np.isfinite(plan_rt).all() else np.zeros(2)
+
+        def apuntar(clave_p, base, objetivo):
+            """IK de clave_p hacia objetivo (mm) desde base; -> texto"""
+            preparar(lado, tambor, base["q"])
+            res = C.tarea(lado, "punto", [np.array(base["q"])], tambor=tambor,
+                          rt=(objetivo[0] / 1000, objetivo[1] / 1000), solo_previas=True)
+            if not res["ok"]:
+                return f" -> NO se puede apuntar a r {objetivo[0]:+.0f} t {objetivo[1]:+.0f}: {res.get('motivo')}"
+            cambio = np.degrees(np.abs(np.array(res["q"]) - np.array(base["q"]))).max()
+            if cambio > SALTO_MAX:
+                return f" -> NO: apuntar a r {objetivo[0]:+.0f} t {objetivo[1]:+.0f} cambia el brazo {cambio:.0f} grados"
+            nuevas[clave_p] = dict(base, q=list(map(float, res["q"])), alzada=list(map(float, res["q_alzada"])),
+                                   apunta_mm=objetivo.tolist())
+            return f" -> apunta a r {objetivo[0]:+.0f} t {objetivo[1]:+.0f} ({cambio:.1f} grados de cambio)"
+        if np.hypot(*corre) > 5.0:                    # --centrar: la postura de la mano y la de sus posiciones
+            base = posturas[f"{lado}_{tambor}"]
+            print(f"    centrar: {np.hypot(*corre):.0f} mm" + apuntar(f"{lado}_{tambor}", base,
+                                                                   np.array(base.get("apunta_mm", plan_rt)) - corre))
         for pos in sorted({g["pos"] for g in sel}):
             pg = np.array([[g["r"], g["tt"]] for g in sel if g["pos"] == pos])
             media = pg.mean(0)
@@ -230,13 +252,18 @@ def main():
             txt = (f"    golpe {pos}: r {media[0]:+.0f} t {media[1]:+.0f} mm ({np.hypot(*media):.0f} del centro), "
                    f"{np.hypot(*dv):.0f} mm de la referencia (dispersion {pg.std(0).max():.0f})")
             ya = posturas.get(f"{lado}_{tambor}@{pos}")       # si ya tenia su postura, se corrige esa
-            if np.hypot(*dv) > a.umbral and np.isfinite(plan_rt).all():
+            if ya and np.hypot(*dv) <= a.umbral and np.hypot(*corre) > 5.0:     # solo lo de --centrar
+                txt += apuntar(f"{lado}_{tambor}@{pos}", ya, np.array(ya.get("apunta_mm", plan_rt)) - corre)
+            elif np.hypot(*dv) > a.umbral and np.isfinite(plan_rt).all():
+                dv = dv + corre
                 objetivo = (np.array(ya["apunta_mm"]) if ya and "apunta_mm" in ya else plan_rt) - dv
                 base = ya or posturas[f"{lado}_{tambor}"]
                 previas = [np.array(base["q"])]
                 preparar(lado, tambor, base["q"])
                 res = C.tarea(lado, "punto", previas, tambor=tambor, rt=(objetivo[0] / 1000, objetivo[1] / 1000),
                               solo_previas=True)
+                if res["ok"] and np.degrees(np.abs(np.array(res["q"]) - np.array(base["q"]))).max() > SALTO_MAX:
+                    res = dict(ok=False, motivo=f"cambia el brazo mas de {SALTO_MAX:.0f} grados")
                 if res["ok"]:
                     nuevas[f"{lado}_{tambor}@{pos}"] = dict(q=list(map(float, res["q"])),
                                                             alzada=list(map(float, res["q_alzada"])),
