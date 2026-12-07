@@ -856,6 +856,28 @@ cd ~/Documents/g1_utec/g1_play/g1_bongo
 ./tocar_cancion.sh --solo-preparar    # mide y deja el plan en el PC2, sin mover el robot (con --sin-espera)
 ```
 
+### El martillo (partitura «extendida»): geometría (2026-12-07, análisis)
+
+La partitura `Am_blancas_extendida_119bpm.json` es un martillo de bongó: 501 golpes, uno cada 0,252 s alternando las
+manos (cada mano cada 0,504 s), y en cada compás de 8: las dos manos en el pequeño (abierto y 5 suaves) y las dos en el
+grande (abiertos) en los golpes 7 y 8. En el WAV: grande abierto a 251 Hz con resonancia larga, pequeño abierto a 423
+Hz (cae 20 dB en ~225 ms) y pequeño suave ~4 dB más bajo (cae en ~100 ms).
+
+`analisis/martillo.py` (con `colocacion.mano()` y `colocacion.tarea(..., tambor=, rt=)`: cualquier mano en cualquier
+punto de cualquier parche):
+- **Alcance:** cada mano llega a todo su tambor; al del otro lado, solo a la mitad del puente (la derecha en el
+  pequeño con t de +15 a +60 mm; la izquierda en el grande con t de −30 a −60).
+- **Compartir parche, quietas:** las dos manos en lados opuestos quedan a 41–46 mm en el pequeño y a 47–52 mm en el
+  grande.
+- **Un compás, moviéndose** (golpe abierto: bajar 0,15 s, subir 0,30): **las manos se cruzan** al volver del grande al
+  pequeño (la derecha tiene que pasar sobre la izquierda, que está tocando el grande, y luego al revés), con −35 a −44
+  mm de penetración, también pasando por puntos de paso 12 cm más altos. A 0,252 s entre golpes las manos tienen que
+  alternarse, así que con este patrón el cruce no se evita con otro reparto de manos.
+- **Sin cruces, cambiando un golpe por compás:** la izquierda siempre en el pequeño (mitad de fuera), y la derecha en el
+  pequeño (mitad del puente) y en el grande (mitad del puente, un salto de 11–15°); el golpe 8 pasa a ser en el pequeño.
+  Ahí no choca nada y las manos quedan a 19–22 mm como poco, con `pasar` 0,3 (con 0,6 los golpes cerca del aro rozan el
+  casco del pequeño).
+
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
 10 / 12 mm del aro (`--borde 0.010 0.012`). Con él se probó el ritmo en el borde; el ritmo en el centro se probó con

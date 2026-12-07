@@ -138,6 +138,22 @@ def iniciar():
         h["mano_geoms"] = [i for i in h["geoms"] if m.geom_bodyid[i] == h["cuerpo"]]
         E["manos"][clave] = h
     E["brazos"] = set(E["manos"]["der"]["geoms"]) | set(E["manos"]["izq"]["geoms"])
+    E["cruzadas"] = {}
+
+
+def mano(clave, tambor=None):
+    """La mano clave ("der" / "izq") con el parche tambor ("grande" / "pequeno"; por defecto el suyo, MANOS): para el
+    martillo, donde las dos manos tocan los dos tambores."""
+    propio = MANOS[clave][1]
+    if tambor is None or tambor == propio:
+        return E["manos"][clave]
+    if (clave, tambor) not in E["cruzadas"]:
+        m = E["m"]
+        h = dict(E["manos"][clave])
+        h.update(tambor=tambor, parche=m.geom(f"parche_{tambor}").id, r_parche=m.geom(f"parche_{tambor}").size[0],
+                 sitio=m.site(f"centro_parche_{tambor}").id)
+        E["cruzadas"][(clave, tambor)] = h
+    return E["cruzadas"][(clave, tambor)]
 
 
 def iniciar_cuerpo(ruta):
@@ -279,10 +295,12 @@ def camino(h, qa, qb, final=True):
     return []
 
 
-def tarea(clave, punto, previas):
-    """Resuelve una tarea en la colocacion actual del stand. -> dict con ok, motivo, posturas y metricas."""
+def tarea(clave, punto, previas, tambor=None, rt=None):
+    """Resuelve una tarea en la colocacion actual del stand. -> dict con ok, motivo, posturas y metricas.
+    Con tambor, la mano en ese parche (mano()); con rt = (r, t) en m, el centro de las puntas ahi: r desde el centro
+    hacia el robot y t a lo ancho (n x r: hacia la derecha del robot), en vez de "centro" o "borde"."""
     m, d = E["m"], E["d"]
-    h = E["manos"][clave]
+    h = mano(clave, tambor)
     lado = MANOS[clave][0]
     d.qpos[:] = E["q0"]
     mujoco.mj_kinematics(m, d)
@@ -292,7 +310,10 @@ def tarea(clave, punto, previas):
     er = np.array([-1.0, 0, 0]) - (np.array([-1.0, 0, 0]) @ n) * n       # del centro hacia el robot, en el parche
     er /= np.linalg.norm(er)
     et = np.cross(n, er)
-    T = C if punto == "centro" else C + (R - BORDE_MANO.get(clave, BORDE)) * er
+    if rt is not None:
+        T = C + rt[0] * er + rt[1] * et
+    else:
+        T = C if punto == "centro" else C + (R - BORDE_MANO.get(clave, BORDE)) * er
     h["q_nom"] = E["q0"][h["qadr"]]
     # semillas: 4 orientaciones x 3 posturas del brazo (IK de pose), y las soluciones previas
     cm = h["centros"].mean(0)

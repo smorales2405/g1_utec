@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""El martillo de bongo (partitura "extendida"): las dos manos tocan los dos tambores, alternando cada 0.252 s.
+Geometria y plan.
+
+1. Para cada mano (der, izq) y tambor (grande, pequeno), en una cuadricula de puntos del parche (r: desde el centro
+   hacia el robot; t: a lo ancho, positivo hacia la derecha del robot), la postura de contacto y la de alzada
+   (colocacion.tarea: las 4 puntas en el parche y dentro del disco, la palma levantada, sin choques; la alzada, como el
+   golpe que gira). La otra mano, mientras, en su pose de reposo. Solo se llega al tambor del otro lado en su mitad del
+   puente (2026-12-07).
+2. Parejas en el mismo parche: la distancia entre las dos manos (y los dos brazos) en las fases en que coinciden.
+3. Un compas del martillo, con las mejores parejas de cada tambor: cada mano baja de su alzada pasando el contacto
+   (GOLPE["pasar"]) y sube hacia la alzada de su golpe siguiente. Al volver del grande al pequeño, las dos manos se
+   cruzan (la derecha pasa sobre la izquierda, que toca el grande; luego la izquierda sobre la derecha, que ya toca el
+   pequeño): esa vuelta pasa por un punto de paso ALTO_PASO mas arriba. En cada instante, la distancia entre manos y
+   entre brazos, y los choques con el bongo o el cuerpo (salvo las puntas con los parches).
+4. Con --plan, el plan del martillo (--salida-plan): el plan dado (caminos de ida y vuelta) y, en "martillo", las
+   posturas de cada mano en cada tambor y los puntos de paso de la vuelta.
+
+La escena es la del plan (plan_bongo.py): el bongo medido, el cuerpo de trabajo (--cuerpo) y, con --manos, cada mano
+con el bongo movido lo que corrige su mano.
+
+    python3 analisis/martillo.py --cuerpo analisis/resultados/cuerpo_robot_politica.json \\
+        --manos analisis/resultados/correccion_manos_politica_noche.json [--reusar geometria.json] \\
+        [--plan analisis/resultados/plan_politica.json --salida-plan analisis/resultados/plan_martillo.json]
+"""
+import argparse, itertools, json, os, sys, time
+import numpy as np
+import mujoco
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+BONGO = os.path.dirname(AQUI)
+sys.path[:0] = [AQUI, BONGO, os.path.join(BONGO, "modelo")]
+import colocacion as C        # noqa: E402
+import cuerpo as CU           # noqa: E402
+import plan_bongo as PB       # noqa: E402
+
+# cuadricula de puntos (mm): r desde el centro hacia el robot, t a lo ancho (+ hacia la derecha del robot)
+PUNTOS_R = {"pequeno": (0, 20, 40, 60), "grande": (20, 40, 60, 80)}
+PUNTOS_T = (-60, -45, -30, -15, 0, 15, 30, 45, 60)
+# el martillo, un compas (8 golpes, uno cada PASO s): mano y tambor de cada golpe
+PASO = 60.0 / 119 / 2
+COMPAS = [("der", "pequeno"), ("izq", "pequeno"), ("der", "pequeno"), ("izq", "pequeno"), ("der", "pequeno"),
+          ("izq", "pequeno"), ("der", "grande"), ("izq", "grande")]
+GOLPE = dict(bajar=0.15, subir=0.30, pasar=0.6)        # el golpe abierto de ahora: acelera al bajar, rebota al subir
+MEJORES = 4                                            # parejas de cada tambor que se prueban en el compas
+ALTO_PASO = 0.12                                       # m: el punto de paso de la vuelta, sobre la mitad del camino
+
+
+def trayectoria(postura, via, lado, t, golpe=GOLPE):
+    """Postura (7) de la mano lado en el instante t del compas (y el principio del siguiente). postura[(lado, tambor)]
+    = (contacto, alzada); via[(lado, desde, hacia)] = punto de paso al cambiar de tambor (o nada: directo)."""
+    golpes = [(k * PASO, tb) for k, (l_, tb) in enumerate(COMPAS + COMPAS[:2]) if l_ == lado]
+    for j, (t0, tb) in enumerate(golpes):
+        qc, qa = postura[(lado, tb)]
+        abajo = qc + golpe["pasar"] * (qc - qa)
+        sig_tb = golpes[j + 1][1] if j + 1 < len(golpes) else tb
+        siguiente = postura[(lado, sig_tb)][1]
+        u = t - t0
+        if u < 0:
+            return qa
+        if u <= golpe["bajar"]:
+            return qa + (abajo - qa) * (u / golpe["bajar"]) ** 2
+        libre = (golpes[j + 1][0] - t0 if j + 1 < len(golpes) else 2 * PASO) - golpe["bajar"]
+        w = u - golpe["bajar"]
+        v = via.get((lado, tb, sig_tb))
+        if v is None:
+            if w <= golpe["subir"]:
+                return abajo + (siguiente - abajo) * (1 - (1 - w / golpe["subir"]) ** 2)
+        elif w <= libre:                                # por el punto de paso: subir rapido, bajar suave
+            if w <= libre / 2:
+                return abajo + (v - abajo) * (1 - (1 - w / (libre / 2)) ** 2)
+            s = (w - libre / 2) / (libre / 2)
+            return v + (siguiente - v) * (0.5 - 0.5 * np.cos(np.pi * s))
+        if j + 1 == len(golpes) or t < golpes[j + 1][0]:
+            return siguiente
+    return postura[(lado, golpes[-1][1])][1]
+
+
+def distancia_geoms(m, d, a, b, maximo=0.2):
+    """Distancia minima entre dos listas de geoms (m; negativa si se penetran)."""
+    ft = np.zeros(6)
+    return min(mujoco.mj_geomDistance(m, d, i, j, maximo, ft) for i in a for j in b)
+
+
+def compas(m, d, postura, via, hd, hi, golpe=GOLPE):
+    """Un compas: distancia minima entre manos y entre brazos (m), cuando, y los choques con el bongo o el cuerpo."""
+    parches = [m.geom("parche_grande").id, m.geom("parche_pequeno").id]
+    mano_d, mano_i = hd["mano_geoms"], hi["mano_geoms"]
+    brazo_d, brazo_i = C.E["manos"]["der"]["geoms"], C.E["manos"]["izq"]["geoms"]
+    excepto = {frozenset((g, pc)) for g in mano_d + mano_i for pc in parches}
+    dm = db = 1.0
+    cuando, choques = None, []
+    for tt in np.arange(0.0, 8 * PASO + 0.6, 0.01):
+        d.qpos[:] = C.E["q0"]
+        d.qpos[hd["qadr"]] = trayectoria(postura, via, "der", tt, golpe)
+        d.qpos[hi["qadr"]] = trayectoria(postura, via, "izq", tt, golpe)
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_comPos(m, d)
+        x_m, x_b = distancia_geoms(m, d, mano_d, mano_i), distancia_geoms(m, d, brazo_d, brazo_i)
+        if min(x_m, x_b) < min(dm, db):
+            cuando = tt
+        dm, db = min(dm, x_m), min(db, x_b)
+        ch = C.comprobar_choques(excepto)
+        if ch and len(choques) < 4:
+            choques.append(f"{tt:.2f} s: {ch[0]}")
+    return dm, db, cuando, choques
+
+
+def punto_de_paso(m, d, lado, desde, hacia, q17_base):
+    """La postura de lado con la mano ALTO_PASO por encima de la mitad entre sus alzadas desde y hacia."""
+    qadr = np.array([m.joint(n).qposadr[0] for n in PB.JUNTAS])
+    sl = PB.LADO[lado]
+    pos = []
+    for q7 in (desde, hacia):
+        q = q17_base.copy()
+        q[sl] = q7
+        d.qpos[:] = C.E["q0"]
+        d.qpos[qadr] = q
+        mujoco.mj_kinematics(m, d)
+        pos.append(d.site(PB.SITIO[lado]).xpos.copy())
+    objetivo = (pos[0] + pos[1]) / 2 + np.array([0.0, 0.0, ALTO_PASO])
+    q = q17_base.copy()
+    q[sl] = (desde + hacia) / 2
+    q, err = PB.ik_posicion(m, d, qadr, q, lado, objetivo)
+    return q[sl], err
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--medido", default=os.path.join(C.RESULTADOS, "bongo_medido.json"))
+    ap.add_argument("--cuerpo", required=True)
+    ap.add_argument("--manos", help="correccion de las manos (como plan_bongo.py --manos)")
+    ap.add_argument("--reusar", help="la geometria de una vez anterior (su --salida): no se rehace la cuadricula")
+    ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "martillo_geometria.json"))
+    ap.add_argument("--plan", help="plan de plan_bongo.py (los caminos de ida y vuelta) para --salida-plan")
+    ap.add_argument("--salida-plan", help="el plan del martillo (con --plan)")
+    a = ap.parse_args()
+    med = json.load(open(a.medido))
+    col = med["colocacion"]
+    print(f"bongo medido ({med['captura']}): {col['distancia']:.3f} m, {col['inclinacion']:+.1f} grados, lateral "
+          f"{col['lateral'] * 100:+.1f} cm, giro {col['giro']:+.1f}")
+    C.GOLPE = "giro"
+    C.iniciar()
+    cj = json.load(open(a.cuerpo))
+    cu = CU.Cuerpo(cj["reposo"])
+    C.poner_cuerpo(np.array(cj["trabajo"]), cu.pelvis(cj["trabajo"]))
+    correccion = {lado: np.zeros(3) for lado in ("der", "izq")}
+    if a.manos:
+        mm = json.load(open(a.manos))
+        correccion = {lado: np.array(mm["manos"][lado]["desplazamiento_mundo_mm"]) / 1000 for lado in correccion}
+    m, d = C.E["m"], C.E["d"]
+    hd, hi = C.mano("der"), C.mano("izq")
+    q0 = C.E["q0"].copy()
+    qadr17 = np.array([m.joint(n).qposadr[0] for n in PB.JUNTAS])
+
+    # 1. cada mano en cada tambor, en la cuadricula
+    res = {}
+    if a.reusar:
+        for k, x in json.load(open(a.reusar))["puntos"].items():
+            lado, tambor, r, t = k.split("_")
+            res[(lado, tambor, int(r), int(t))] = x
+        print(f"  la cuadricula de {a.reusar}")
+    else:
+        t0 = time.time()
+        reposo17 = np.array(cj["reposo"])[12:29]
+        for lado in ("der", "izq"):
+            PB.colocar(col, -correccion[lado])
+            otra = C.mano("izq" if lado == "der" else "der")
+            C.E["q0"][:] = q0
+            C.E["q0"][otra["qadr"]] = reposo17[3:10] if lado == "der" else reposo17[10:17]
+            for tambor in ("grande", "pequeno"):
+                previas = []
+                for r, t in itertools.product(PUNTOS_R[tambor], PUNTOS_T):
+                    x = C.tarea(lado, "punto", previas, tambor=tambor, rt=(r / 1000, t / 1000))
+                    res[(lado, tambor, r, t)] = x
+                    if x["ok"]:
+                        previas = [np.array(x["q"])] + previas[:3]
+                ok = [(r, t) for (l_, tb, r, t), x in res.items() if l_ == lado and tb == tambor and x["ok"]]
+                print(f"  {lado} en el {tambor}: {len(ok)} de {len(PUNTOS_R[tambor]) * len(PUNTOS_T)} puntos: "
+                      + " ".join(f"({r},{t:+d})" for r, t in ok) + f"  [{time.time() - t0:.0f} s]", flush=True)
+        C.E["q0"][:] = q0
+    PB.colocar(col)
+
+    # 2. las dos manos en el mismo parche: espacio entre ellas en las fases del martillo
+    mano_d, mano_i = hd["mano_geoms"], hi["mano_geoms"]
+    brazo_d, brazo_i = C.E["manos"]["der"]["geoms"], C.E["manos"]["izq"]["geoms"]
+    parejas = []
+    for tambor in ("pequeno", "grande"):
+        for kd, ki in itertools.product([k for k in res if k[0] == "der" and k[1] == tambor and res[k]["ok"]],
+                                        [k for k in res if k[0] == "izq" and k[1] == tambor and res[k]["ok"]]):
+            xd, xi = res[kd], res[ki]
+            qd_c, qd_a, qi_c, qi_a = (np.array(v) for v in (xd["q"], xd["q_alzada"], xi["q"], xi["q_alzada"]))
+            fases = [(qd_c, qi_a), (qd_a, qi_c), (qd_a, qi_a), ((qd_c + qd_a) / 2, (qi_c + qi_a) / 2)]
+            peor = 1.0
+            for qd, qi in fases:
+                d.qpos[:] = q0
+                d.qpos[hd["qadr"]], d.qpos[hi["qadr"]] = qd, qi
+                mujoco.mj_kinematics(m, d)
+                mujoco.mj_comPos(m, d)
+                peor = min(peor, distancia_geoms(m, d, mano_d, mano_i), distancia_geoms(m, d, brazo_d, brazo_i))
+            parejas.append(dict(tambor=tambor, der=kd[2:], izq=ki[2:], mm=peor * 1000))
+    mejores = {tb: sorted([p for p in parejas if p["tambor"] == tb], key=lambda p: -p["mm"])[:MEJORES]
+               for tb in ("pequeno", "grande")}
+    for tb in ("pequeno", "grande"):
+        print(f"  las dos manos en el {tb}: {sum(p['tambor'] == tb for p in parejas)} parejas; las de mas espacio: "
+              + "; ".join(f"der {tuple(p['der'])} izq {tuple(p['izq'])} {p['mm']:.0f} mm" for p in mejores[tb]))
+
+    # 3. un compas, con los puntos de paso de la vuelta al pequeño
+    q17_base = q0[qadr17].copy()
+    compases = []
+    for pp, pg in itertools.product(mejores["pequeno"], mejores["grande"]):
+        postura = {}
+        for tb, p in (("pequeno", pp), ("grande", pg)):
+            for lado in ("der", "izq"):
+                x = res[(lado, tb, *p[lado])]
+                postura[(lado, tb)] = (np.array(x["q"]), np.array(x["q_alzada"]))
+        via, err_via = {}, {}
+        for lado in ("der", "izq"):
+            v, e = punto_de_paso(m, d, lado, postura[(lado, "grande")][1], postura[(lado, "pequeno")][1], q17_base)
+            via[(lado, "grande", "pequeno")], err_via[lado] = v, e
+        for golpe in (GOLPE, dict(GOLPE, pasar=0.3)):
+            dm, db, cuando, choques = compas(m, d, postura, via, hd, hi, golpe)
+            compases.append(dict(pequeno=pp, grande=pg, pasar=golpe["pasar"], manos_mm=dm * 1000, brazos_mm=db * 1000,
+                                 cuando_s=cuando, choques=choques, err_via_mm={k: v * 1000 for k, v in err_via.items()},
+                                 postura={f"{l_}_{tb}": [x.tolist() for x in v] for (l_, tb), v in postura.items()},
+                                 via={f"{l_}_{de}_{ha}": v.tolist() for (l_, de, ha), v in via.items()}))
+    compases.sort(key=lambda c: (len(c["choques"]) > 0, -min(c["manos_mm"], c["brazos_mm"])))
+    print(f"\n  un compas (bajar {GOLPE['bajar']} s, subir {GOLPE['subir']} s; la vuelta al pequeño por un punto de paso "
+          f"{ALTO_PASO * 100:.0f} cm mas alto), las {MEJORES} mejores parejas de cada tambor:")
+    for c in compases[:10]:
+        print(f"    pequeno der {tuple(c['pequeno']['der'])} izq {tuple(c['pequeno']['izq'])}, grande der "
+              f"{tuple(c['grande']['der'])} izq {tuple(c['grande']['izq'])}, pasar {c['pasar']}: manos a "
+              f"{c['manos_mm']:4.0f} mm, brazos a {c['brazos_mm']:4.0f} mm (a los {c['cuando_s']:.2f} s)"
+              + (f"; CHOCA {c['choques'][:2]}" if c["choques"] else ""))
+    json.dump(dict(medido=os.path.basename(a.medido), cuerpo=os.path.basename(a.cuerpo),
+                   manos=os.path.basename(a.manos) if a.manos else None, compases=compases,
+                   puntos={f"{l_}_{tb}_{r}_{t}": dict(ok=x["ok"], motivo=x.get("motivo"), q=x.get("q"),
+                                                       q_alzada=x.get("q_alzada"), margen=x.get("margen"))
+                           for (l_, tb, r, t), x in res.items()},
+                   parejas=parejas), open(a.salida, "w"), indent=1, default=float)
+    print(f"\n{a.salida}")
+
+    # 4. el plan del martillo
+    if a.plan and a.salida_plan:
+        mejor = compases[0]
+        plan = json.load(open(a.plan))
+        plan["martillo"] = dict(
+            puntos_mm=dict(pequeno=mejor["pequeno"], grande=mejor["grande"]), pasar=mejor["pasar"],
+            alto_paso_m=ALTO_PASO, manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
+            posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via=mejor["via"])
+        json.dump(plan, open(a.salida_plan, "w"), indent=1)
+        print(f"plan del martillo: {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, brazos a "
+              f"{mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
+
+
+if __name__ == "__main__":
+    main()
