@@ -911,9 +911,38 @@ Cómo se llegó, y lo que hace cada paso:
 
 El plan resultante (con el cuerpo de la simulación) es `analisis/resultados/plan_martillo_sim.json`.
 
-En el robot falta todo: el plan con el cuerpo y las manos medidos en la espera, una espera con las manos en sus alzadas
-del martillo (para ver con la cámara cuánto espacio queda de verdad entre ellas) y probarlo por partes, primero más lento
-(`--estirar 2`, luego 1,5 y 1).
+### El martillo adaptado en el robot (2026-12-08)
+
+Cómo se prepara (después de `./tocar_cancion.sh --solo-preparar`, que mide el bongo, hace la espera normal y deja
+`plan_politica.json`; con el bongo cerca, `plan_bongo.py --borde 0.020 0.020` si el borde a 10 mm no sale):
+1. `martillo.py --cuerpo C --manos M --plan plan_politica.json --salida-plan p.json --puntos 40,45 60,-45 20,-60` y
+   `martillo_corregir.py --plan p.json --cuerpo C --manos M --alzada-lateral 5 15` (la derecha 5 mm hacia el puente, la
+   izquierda 15 hacia fuera; los desfases de tiempo, de `plan_martillo_sim.json`) -> `plan_martillo.json`.
+2. **Espera del martillo** (`tocar_bongo_politica.py ... --martillo --solo-alzadas 15`, sin golpear) con dos capturas:
+   `cuerpo_politica.py <registro> --fase alzadas` (con las dos manos sobre el pequeño el cuerpo se inclina distinto que en
+   la espera normal: con el cuerpo de la espera normal las manos quedaron 25-40 mm bajas) y `medir_manos.py` +
+   `correccion_manos.py --respecto modelo`; el plan otra vez con ese cuerpo y esas manos (C y M).
+3. Por partes, grabando: `--estirar 2`, `1.5` y `1`; después de cada una, `martillo_corregir.py --registro <registro del
+   robot> --estirar E` dice dónde cruzan las puntas el parche (juntas medidas, pelvis desde las piernas) y corrige: las
+   posiciones del compás que se desvían (`--umbral 9`) y la mano que se abre (`--centrar --centrar-lados izq
+   --centrar-max 8`); a tempo real, también los desfases.
+
+**La colocación del bongo importa mucho:** a 0,51 m con el bongo 2 cm a la izquierda, la derecha en el pequeño se abría
+hacia el puente al ir más rápido (76-86 mm del centro) aunque se apuntara más adentro; a 0,539 m la derecha solo
+llegaba a 5 puntos del pequeño y las manos compartiéndolo quedaban a 14 mm; **a 0,497 m y centrado (−0,2 cm, giro
+−2,2°)**, a 41-47 mm, y:
+
+| Martillo, bongo a 0,497 m centrado | Derecha en el pequeño | Izquierda en el pequeño | Golpes en el audio | Manos (modelo) |
+|---|---|---|---|---|
+| `--estirar 2`, 2 compases | 59–62 mm del centro | 55–69 | 17 / 17 | ≥ 25 mm |
+| `--estirar 1.5` (izquierda corregida) | 65–69 | 71–78 | 17 / 17 | ≥ 18 mm |
+| Tempo real, 4 compases | 65–77 | 80–82; golpe 6 a 95 (aro) | 26 / 33 | ≥ 17 mm |
+| Tempo real, corregido | 69–77 | 66–79 | 31 / 33 | ≥ 13 mm |
+
+(El parche pequeño mide 88 mm de radio; las manos reales quedan ~10 mm más separadas que en el modelo, por lo que mide la
+cámara.) A tempo real: error de seguimiento ≤ 27°, par ≤ 9,6 N m, el cuerpo gira < 1°. Los golpes que no salen en el
+audio son suaves (velocity 0,48). El micrófono no distingue bien el tambor en el martillo (referencias de cada mano en
+su tambor; aquí la derecha toca el pequeño).
 
 Así se toca ahora (en el PC2, con la política activa en `./lanzar.sh brazos`). `plan_politica.json` es el del golpe
 que gira para el bongo a 0,517 m y 33,6°, con el cuerpo y las manos medidos en la espera de la tarde, y el borde a
