@@ -73,6 +73,11 @@ GIRO_MAX = np.radians(35)
 # la alzada, ademas, tantos m a lo ancho del parche (t, hacia la derecha del robot), por (mano, tambor): en el martillo
 # las dos manos comparten el pequeño y en el aire se acercan; asi cada una sube hacia su lado (martillo_corregir.py)
 ALZADA_LATERAL = {}
+# hacia donde apuntan los dedos en el parche, por (mano, tambor): +1 / -1 = a lo largo de +t / -t (de lado: la mano entra
+# por un costado del parche, con los cuatro dedos en fila hacia el robot y la palma fuera); sin entrada, libre. En el
+# martillo las dos manos comparten el pequeño y, de frente, no caben (cada una ocupa ~7 cm de ancho en un parche de 17,6)
+DEDOS_HACIA = {}
+PESO_DEDOS = 0.5
 MANOS = {"der": ("right", "grande"), "izq": ("left", "pequeno")}
 PUNTOS = ("centro", "borde")
 
@@ -228,6 +233,16 @@ def residuos_contacto(q, h, T, C, n, R):
     return np.r_[alto, cen @ e1, cen @ e2, 0.05 * cono, holg, disco, 0.02 * lim, 0.002 * (q - h["q_nom"])]
 
 
+def residuos_contacto_dedos(q, h, T, C, n, R, dedos):
+    """residuos_contacto y, ademas, los dedos (de la muñeca al centro de las puntas, en el plano del parche) hacia
+    dedos (unitario, en el plano)."""
+    p, Rh = pose_mano(h, q)
+    f = Rh @ h["centros"].mean(0)
+    f = f - (f @ n) * n
+    f /= max(np.linalg.norm(f), 1e-9)
+    return np.r_[residuos_contacto(q, h, T, C, n, R), PESO_DEDOS * (f - dedos)]
+
+
 def residuos_pose(q, h, p_obj, R_obj, punto):
     p, Rh = pose_mano(h, q)
     e = (p + Rh @ punto) - (p_obj + R_obj @ punto)
@@ -323,13 +338,24 @@ def tarea(clave, punto, previas, tambor=None, rt=None, solo_previas=False):
     cm = h["centros"].mean(0)
     p_obj_c = T + h["radios"].mean() * n
     candidatos = [q for q in previas if q is not None]
-    for e, s in () if solo_previas and candidatos else ((er, 1), (er, -1), (et, 1), (et, -1)):
+    hacia = DEDOS_HACIA.get((clave, h["tambor"]))     # +-1 (a lo largo de +-t) o (a, b): a * er + b * et
+    if hacia is None:
+        dedos = None
+    else:
+        dedos = hacia * et if np.isscalar(hacia) else hacia[0] * er + hacia[1] * et
+        dedos = dedos / np.linalg.norm(dedos)
+    semillas = ((er, 1), (er, -1), (et, 1), (et, -1)) if dedos is None else ((er, 1), (er, -1))
+    for e, s in () if solo_previas and candidatos else semillas:
         R_obj = orientacion_semilla(h, n, e, s)
         p_obj = p_obj_c - R_obj @ cm
         mejor = min((resolver(residuos_pose, q0, h, p_obj, R_obj, cm) for q0 in semillas_brazo(h, lado)),
                     key=lambda r: r[1])
         candidatos.append(mejor[0])
-    soluciones = sorted((resolver(residuos_contacto, q0, h, T, C, n, R) for q0 in candidatos), key=lambda r: r[1])
+    if dedos is None:
+        soluciones = sorted((resolver(residuos_contacto, q0, h, T, C, n, R) for q0 in candidatos), key=lambda r: r[1])
+    else:
+        soluciones = sorted((resolver(residuos_contacto_dedos, q0, h, T, C, n, R, dedos) for q0 in candidatos),
+                            key=lambda r: r[1])
     motivo = "sin solucion"
     for q, _ in soluciones[:4]:
         r = residuos_contacto(q, h, T, C, n, R)
@@ -354,6 +380,12 @@ def tarea(clave, punto, previas, tambor=None, rt=None, solo_previas=False):
             fallos.append(f"palma baja {hp * 1000:.1f}mm")
         if rr > R - MARGEN_DISCO + 0.002:
             fallos.append("fuera del parche")
+        if dedos is not None:
+            f = Rh @ h["centros"].mean(0)
+            f = f - (f @ n) * n
+            ang_d = np.degrees(np.arccos(np.clip(f @ dedos / max(np.linalg.norm(f), 1e-9), -1, 1)))
+            if ang_d > 25:
+                fallos.append(f"dedos a {ang_d:.0f}gr de lo pedido")
         if fallos:
             motivo = ", ".join(fallos)
             continue

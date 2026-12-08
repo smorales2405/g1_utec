@@ -140,6 +140,9 @@ def main():
     ap.add_argument("--salida-plan", help="el plan del martillo (con --plan)")
     ap.add_argument("--puntos", nargs=3, metavar=("DER_PEQ", "IZQ_PEQ", "DER_GRANDE"), help="el martillo adaptado con "
                     "estos puntos (r,t en mm, p. ej. 40,45 60,-45 20,-60) en vez del de mas espacio")
+    ap.add_argument("--dedos", type=float, nargs=2, metavar=("DER", "IZQ"), help="en el pequeño, hacia donde apuntan "
+                    "los dedos de cada mano (grados en el plano del parche: 0 hacia el robot, 180 hacia fuera, +90 hacia "
+                    "+t); de mas de lado ocupan menos ancho (2026-12-08: der -115, izq 135)")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
@@ -149,6 +152,9 @@ def main():
           f"{col['lateral'] * 100:+.1f} cm, giro {col['giro']:+.1f}")
     C.GOLPE = "giro"
     C.iniciar()
+    if a.dedos:
+        for lado, ang in zip(("der", "izq"), a.dedos):
+            C.DEDOS_HACIA[(lado, "pequeno")] = (np.cos(np.radians(ang)), np.sin(np.radians(ang)))
     cj = json.load(open(a.cuerpo))
     cu = CU.Cuerpo(cj["reposo"])
     C.poner_cuerpo(np.array(cj["trabajo"]), cu.pelvis(cj["trabajo"]))
@@ -309,6 +315,7 @@ def main():
             mejor = adaptados[0]
             plan["martillo"] = dict(
                 modo="adaptado", puntos_mm={f"{k[0]}_{k[1]}": k[2:] for k in mejor["claves"]}, pasar=mejor["pasar"],
+                dedos_grados={"der_pequeno": a.dedos[0], "izq_pequeno": a.dedos[1]} if a.dedos else {},
                 manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
                 remapeo=REMAPEO_ADAPTADO, salto_grados=mejor["salto_grados"],
                 posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via={})

@@ -79,11 +79,18 @@ def main():
     ap.add_argument("--resolver", action="store_true", help="rehacer todas las posturas (tambien las del grande) "
                     "apuntando a sus mismos puntos del parche, con el bongo de --medido: para pasar un plan a un bongo "
                     "recolocado")
+    ap.add_argument("--dedos", type=float, nargs=2, metavar=("DER", "IZQ"), help="girar las manos en el pequeño: hacia "
+                    "donde apuntan los dedos (grados, como martillo.py --dedos); se rehacen sus posturas desde las de "
+                    "ahora (el brazo cambia lo minimo)")
+    ap.add_argument("--apuntar", nargs="+", default=[], metavar="CLAVE=R,T", help="otro punto (mm) para esas posturas "
+                    "(p. ej. izq_pequeno=50,-30) al rehacerlas")
     ap.add_argument("--salida", required=True)
     a = ap.parse_args()
     plan = json.load(open(a.plan))
     mt = plan["martillo"]
     paso, n_compas = mt.get("paso_s", 60.0 / 119 / 2), mt.get("compas", 8)
+    for clave_d, ang in mt.get("dedos_grados", {}).items():    # la orientacion de los dedos del plan (martillo.py --dedos)
+        C.DEDOS_HACIA[tuple(clave_d.split("_"))] = (np.cos(np.radians(ang)), np.sin(np.radians(ang)))
     remapeo = mt.get("remapeo", {})
 
     # la partitura, con el remapeo del plan
@@ -315,7 +322,17 @@ def main():
             mt["paso_s"], mt["compas"] = otro.get("paso_s", paso), otro.get("compas", n_compas)
 
     # 2b. las alzadas en el tambor compartido, separadas
-    if a.alzada_lateral or a.resolver:
+    if a.dedos:
+        for lado, ang in zip(("der", "izq"), a.dedos):
+            C.DEDOS_HACIA[(lado, "pequeno")] = (np.cos(np.radians(ang)), np.sin(np.radians(ang)))
+        mt["dedos_grados"] = {"der_pequeno": a.dedos[0], "izq_pequeno": a.dedos[1]}
+    for x_ in a.apuntar:
+        clave_p, rt_ = x_.split("=")
+        destino = nuevas if clave_p in nuevas else posturas
+        destino[clave_p]["apunta_mm"] = [float(v) for v in rt_.split(",")]
+        if "@" not in clave_p:
+            mt["puntos_mm"][clave_p] = destino[clave_p]["apunta_mm"]
+    if a.alzada_lateral or a.resolver or a.dedos:
         lat = {"der": 0.0, "izq": 0.0}
         if a.alzada_lateral:
             lat = dict(zip(("der", "izq"), a.alzada_lateral * 2 if len(a.alzada_lateral) == 1 else a.alzada_lateral))
