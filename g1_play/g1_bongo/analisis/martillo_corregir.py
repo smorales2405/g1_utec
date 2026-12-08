@@ -76,6 +76,9 @@ def main():
                     "apunta el plan: su postura y las de sus posiciones del compas, movidas lo que se desvia su mediana")
     ap.add_argument("--centrar-max", type=float, default=1e9, help="con --centrar: mover como mucho tantos mm")
     ap.add_argument("--centrar-lados", nargs="+", default=["der", "izq"], help="con --centrar: que manos")
+    ap.add_argument("--resolver", action="store_true", help="rehacer todas las posturas (tambien las del grande) "
+                    "apuntando a sus mismos puntos del parche, con el bongo de --medido: para pasar un plan a un bongo "
+                    "recolocado")
     ap.add_argument("--salida", required=True)
     a = ap.parse_args()
     plan = json.load(open(a.plan))
@@ -312,13 +315,15 @@ def main():
             mt["paso_s"], mt["compas"] = otro.get("paso_s", paso), otro.get("compas", n_compas)
 
     # 2b. las alzadas en el tambor compartido, separadas
-    if a.alzada_lateral:
-        lat = dict(zip(("der", "izq"), a.alzada_lateral * 2 if len(a.alzada_lateral) == 1 else a.alzada_lateral))
+    if a.alzada_lateral or a.resolver:
+        lat = {"der": 0.0, "izq": 0.0}
+        if a.alzada_lateral:
+            lat = dict(zip(("der", "izq"), a.alzada_lateral * 2 if len(a.alzada_lateral) == 1 else a.alzada_lateral))
         C.ALZADA_LATERAL.update({("der", "pequeno"): lat["der"] / 1000, ("izq", "pequeno"): -lat["izq"] / 1000})
         for clave_p, x_ in list(posturas.items()) + list(nuevas.items()):
             lado, resto = clave_p.split("_", 1)
             tambor = resto.split("@")[0]
-            if tambor != "pequeno":
+            if tambor != "pequeno" and not a.resolver:
                 continue
             apunta = x_.get("apunta_mm") or mt["puntos_mm"][f"{lado}_{tambor}"]
             preparar(lado, tambor, x_["q"])
