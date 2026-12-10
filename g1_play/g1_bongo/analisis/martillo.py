@@ -90,8 +90,9 @@ def trayectoria(postura, via, lado, t, golpe=GOLPE):
     return postura[(lado, golpes[-1][1])][1]
 
 
-def radio_puntas(m, d, q0, lado, tambor, q):
-    """La punta mas lejana del centro del parche (mm, en el plano del parche) con la mano lado en la postura q."""
+def radio_puntas(m, d, q0, lado, tambor, q, centro=False):
+    """La punta mas lejana del centro del parche (mm, en el plano del parche) con la mano lado en la postura q (con
+    centro=True, tambien el centro de las 4 puntas)."""
     h = C.mano(lado, tambor)
     d.qpos[:] = q0
     d.qpos[h["qadr"]] = q
@@ -102,6 +103,8 @@ def radio_puntas(m, d, q0, lado, tambor, q):
     er /= np.linalg.norm(er)
     et = np.cross(n, er)
     P = d.xpos[h["cuerpo"]] + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T - d.site_xpos[sid]
+    if centro:
+        return float(np.hypot(P @ er, P @ et).max() * 1000), float(np.hypot((P @ er).mean(), (P @ et).mean()) * 1000)
     return float(np.hypot(P @ er, P @ et).max() * 1000)
 
 
@@ -172,6 +175,10 @@ def main():
     ap.add_argument("--variante", choices=("adaptado", "b", "propio"), default="adaptado", help="el martillo adaptado "
                     "(la izquierda siempre en el pequeño), la opcion B (ademas, la derecha da los golpes 3 y 5 en el "
                     "grande) o propio (cada mano siempre en su tambor, en el punto con las puntas mas centradas)")
+    ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="--variante propio: centro (las "
+                    "puntas mas centradas de la cuadricula) o borde (las posturas del borde de abajo de --plan, el de "
+                    "plan_bongo.py --borde: resuena mas; 2026-12-04, en el centro caia 20 dB en 32-39 ms, cerca del "
+                    "borde en 54-80)")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
@@ -202,6 +209,11 @@ def main():
 
     # 1. cada mano en cada tambor, en la cuadricula
     res = {}
+    if a.variante == "propio" and a.punto == "borde":
+        if not (a.plan and a.salida_plan):
+            sys.exit("--punto borde: hacen falta --plan (sus posturas del borde) y --salida-plan")
+        PB.colocar(col)
+        return propio(a, m, d, q0, col, correccion, res, hd, hi)
     if a.reusar:
         for k, x in json.load(open(a.reusar))["puntos"].items():
             lado, tambor, r, t = k.split("_")
@@ -368,6 +380,8 @@ def propio(a, m, d, q0, col, correccion, res, hd, hi):
     global COMPAS
     COMPAS = COMPAS_PROPIO
     limite = {tb: m.geom(f"parche_{tb}").size[0] * 1000 - 6 for tb in ("grande", "pequeno")}
+    if a.punto == "borde":
+        return propio_borde(a, m, d, q0, col, correccion, hd, hi, limite)
     radios = {}
     for k in res:
         if res[k]["ok"] and k[:2] in (("der", "grande"), ("izq", "pequeno")):
@@ -416,6 +430,39 @@ def propio(a, m, d, q0, col, correccion, res, hd, hi):
         json.dump(plan, open(a.salida_plan, "w"), indent=1)
         print(f"plan del martillo (propio): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, brazos a "
               f"{mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
+
+
+def propio_borde(a, m, d, q0, col, correccion, hd, hi, limite):
+    """Cada mano en su tambor, en el borde de abajo: las posturas "borde" del plan normal (plan_bongo.py --borde)."""
+    plan = json.load(open(a.plan))
+    post, radios = {}, []
+    for lado, tb in (("der", "grande"), ("izq", "pequeno")):
+        x = plan["manos"][lado]["borde"]
+        post[(lado, tb)] = (np.array(x["q"]), np.array(x["alzada"]))
+        PB.colocar(col, -correccion[lado])
+        lejos, medio = radio_puntas(m, d, q0, lado, tb, post[(lado, tb)][0], centro=True)
+        radios.append(lejos)
+        r_ = m.geom(f"parche_{tb}").size[0] * 1000
+        print(f"  {lado} en el {tb}, el borde del plan (a {plan['borde_m'][lado] * 1000:.0f} mm): el centro de las "
+              f"puntas a {r_ - medio:.0f} mm del aro; la punta mas lejana a {lejos:.0f} mm del centro, {r_ - lejos:.0f} "
+              f"mm del aro (el limite, {limite[tb]:.0f})")
+    PB.colocar(col)
+    d.qpos[:] = q0
+    res = []
+    for pasar in (0.6, 0.3):
+        dm, db, cuando, choques = compas(m, d, post, {}, hd, hi, dict(GOLPE, pasar=pasar))
+        res.append((pasar, dm, db, choques))
+        print(f"    pasar {pasar}: manos a {dm * 1000:.0f} mm, brazos a {db * 1000:.0f} mm"
+              + (f"; CHOCA {choques[:2]}" if choques else ""))
+    pasar, dm, db, choques = res[0]
+    plan["martillo"] = dict(
+        modo="propio", punto="borde", borde_m=plan["borde_m"], pasar=pasar, dedos_grados={}, manos_mm=dm * 1000,
+        brazos_mm=db * 1000, choques=choques, radios_mm=dict(zip(("der_grande", "izq_pequeno"), radios)),
+        remapeo=REMAPEO_PROPIO, salto_grados=0.0,
+        posturas={f"{l_}_{tb}": dict(q=v[0].tolist(), alzada=v[1].tolist()) for (l_, tb), v in post.items()}, via={},
+        paso_s=PASO, compas=8, desfase_ms={})
+    json.dump(plan, open(a.salida_plan, "w"), indent=1)
+    print(f"plan del martillo (propio, en el borde): {a.salida_plan}")
 
 
 if __name__ == "__main__":

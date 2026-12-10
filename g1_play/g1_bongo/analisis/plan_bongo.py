@@ -103,6 +103,9 @@ def main():
     ap.add_argument("--cuerpo", help="cuerpo.json (reposo y trabajo, q29): con la politica de piernas")
     ap.add_argument("--borde", type=float, nargs="+", default=None, help="m del aro al centro de las puntas en la "
                     "tarea borde: uno para las dos manos, o DER IZQ (por defecto colocacion.BORDE, 0.020)")
+    ap.add_argument("--dedos-borde", type=float, nargs=2, metavar=("DER", "IZQ"), help="en la tarea borde, hacia donde "
+                    "apuntan los dedos (grados en el plano del parche: 0 hacia el robot, 180 hacia el centro del "
+                    "parche, +90 hacia la derecha del robot); con 180 las cuatro puntas quedan en fila a lo largo del aro")
     ap.add_argument("--golpe", choices=("traslacion", "giro"), default="traslacion", help="la alzada: la mano sube "
                     "sin girar, o las puntas suben con el menor movimiento de las juntas (colocacion.GOLPE)")
     ap.add_argument("--alzada", type=float, default=None, help="m sobre el parche en la espera y antes de cada golpe "
@@ -130,6 +133,9 @@ def main():
         if not 0.04 <= a.alzada <= 0.20:
             sys.exit("--alzada de 0.04 a 0.20 m")
         C.ALZADA = a.alzada
+    if a.dedos_borde:
+        for lado, ang in zip(("der", "izq"), a.dedos_borde):
+            C.DEDOS_HACIA_BORDE[lado] = (np.cos(np.radians(ang)), np.sin(np.radians(ang)))
     C.iniciar()
     cuerpos = None
     if a.cuerpo:
@@ -255,7 +261,7 @@ def main():
                        for p in C.PUNTOS}
     plan = dict(fecha=time.strftime("%Y-%m-%d %H:%M"), medido=os.path.basename(a.medido), captura=med["captura"],
                 colocacion=col, juntas=JUNTAS, lados={k: [v.start, v.stop] for k, v in LADO.items()},
-                alzada_m=C.ALZADA, golpe=C.GOLPE, borde_m=dict(der=C.BORDE_MANO.get("der", C.BORDE), izq=C.BORDE_MANO.get("izq", C.BORDE)), manos_medidas=os.path.basename(a.manos) if a.manos else None,
+                alzada_m=C.ALZADA, golpe=C.GOLPE, borde_m=dict(der=C.BORDE_MANO.get("der", C.BORDE), izq=C.BORDE_MANO.get("izq", C.BORDE)), dedos_borde=a.dedos_borde, manos_medidas=os.path.basename(a.manos) if a.manos else None,
                 correccion_manos_mm={k: (v * 1000).tolist() for k, v in correccion.items()},
                 inicio_modelo=q_modelo.tolist(), subida=[q.tolist() for q in subida], pecho=pecho.tolist(),
                 interfaz="arm_reference" if cuerpos else "arm_sdk",

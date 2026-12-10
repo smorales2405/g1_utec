@@ -77,6 +77,10 @@ ALZADA_LATERAL = {}
 # por un costado del parche, con los cuatro dedos en fila hacia el robot y la palma fuera); sin entrada, libre. En el
 # martillo las dos manos comparten el pequeño y, de frente, no caben (cada una ocupa ~7 cm de ancho en un parche de 17,6)
 DEDOS_HACIA = {}
+# solo en la tarea borde de cada mano en su tambor (plan_bongo.py --dedos-borde): (a, b) = a * er + b * et. Con el cuerpo
+# del robot (2026-12-10) los dedos salian girados ~35 grados y las puntas escalonadas: el indice casi en el aro y el
+# meñique 35 mm mas adentro; hacia el centro del parche (180 grados) las cuatro quedan a lo largo del aro
+DEDOS_HACIA_BORDE = {}
 PESO_DEDOS = 0.5
 MANOS = {"der": ("right", "grande"), "izq": ("left", "pequeno")}
 PUNTOS = ("centro", "borde")
@@ -339,6 +343,8 @@ def tarea(clave, punto, previas, tambor=None, rt=None, solo_previas=False):
     p_obj_c = T + h["radios"].mean() * n
     candidatos = [q for q in previas if q is not None]
     hacia = DEDOS_HACIA.get((clave, h["tambor"]))     # +-1 (a lo largo de +-t) o (a, b): a * er + b * et
+    if hacia is None and punto == "borde" and rt is None and tambor is None:
+        hacia = DEDOS_HACIA_BORDE.get(clave)
     if hacia is None:
         dedos = None
     else:
