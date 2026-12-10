@@ -1034,17 +1034,20 @@ entrando en el cilindro macizo del modelo (en el contacto, la mano queda a 10–
 |---|---|---|---|---|
 | 4 compases | 33 / 33 | 10,1 ms (derecha −8, izquierda +8) | 52 / 53 mm | 7,8° |
 | 16 compases, desfase corregido con el audio | 129 / 129 | 5,1 ms | 51 / 59 mm | 7,7° |
-| La canción entera (501 golpes) | 501 / 501 | 5,6 ms; deriva −13 ms en 126 s | 72 / 52 mm | 7,9° |
+| La canción entera (501 golpes), con `--compensar-giro` | 501 / 501 | 5,6 ms; deriva −13 ms en 126 s | 72 / 52 mm | 7,9° |
+| La canción entera, sin `--compensar-giro` | 501 / 501 | 5,6 ms; deriva −13 ms | 54 / 52 mm | 7,7° |
 
 (Bordes útiles: 99 mm en el grande, 82 en el pequeño.) El desfase de cada posición del compás sale del audio
 (`desfase_ms` del plan: lo que llega tarde, que se adelanta), centrado en cero. El bongo no se movió respecto al robot
 (±2 mm, 0,1°); los brazos llegaron a 75 °C. El micrófono duda en algunos golpes fuertes de la izquierda (confianza
 0,50–0,55), que el registro confirma en el pequeño.
 
-**`--compensar-giro` no conviene en el robot:** en la canción, la IMU marcó que la pelvis giraba en línea recta hasta
-+2,9° (~1,4°/min, la deriva del giróscopo), la cintura giró −2,3° para compensarlo y las dos manos se fueron 15 mm hacia
-la derecha del robot; el bongo, medido con la cámara antes y después, seguía igual respecto al robot (no había giro
-real).
+**`--compensar-giro` no conviene en el robot:** en la primera canción, la IMU marcó que la pelvis giraba en línea
+recta hasta +2,9°; la cintura giró −2,3° para compensarlo y las dos manos se fueron ~15 mm hacia la derecha del robot
+(de t +21 a +36 en el grande). Ni la cinemática de las piernas (+0,02–0,06°, sin tendencia) ni la cámara (el bongo
+igual respecto al robot antes y después) vieron ese giro: probablemente deriva de la IMU. Sin compensación, la IMU
+marcó −0,6° como mucho, la cintura se quedó en 0 y cada mano cayó en el mismo sitio toda la canción (±1 mm entre
+cuartos).
 
 ## 5d. El micrófono del bongo
 
