@@ -141,7 +141,12 @@ def secuencia_ritmo(a):
             if tipo not in TIPOS_GOLPE:
                 sys.exit(f"partitura: golpe en {t} s de tipo {tipo}: se esperan {', '.join(TIPOS_GOLPE)}")
             if martillo is not None:                    # --martillo: el remapeo del plan y sus posturas
-                lado, tambor = martillo.get("remapeo", {}).get(f"{lado}_{tambor}", f"{lado}_{tambor}").split("_")
+                # el remapeo por <mano>_<tambor>@<posicion del compas> (opcion B, 2026-12-10: la derecha hace los
+                # golpes 3 y 5 en el grande) o por <mano>_<tambor> (el martillo adaptado: la izquierda no va al grande)
+                pos = int(round(t / martillo.get("paso_s", 60.0 / 119 / 2))) % martillo.get("compas", 8) + 1
+                remapeo = martillo.get("remapeo", {})
+                clave0 = f"{lado}_{tambor}"
+                lado, tambor = remapeo.get(f"{clave0}@{pos}", remapeo.get(clave0, clave0)).split("_")
                 if f"{lado}_{tambor}" not in martillo["posturas"]:
                     sys.exit(f"partitura: en {t} s la mano {lado} en el {tambor}: el plan del martillo no lo tiene")
             elif tambor != PROPIO[lado]:

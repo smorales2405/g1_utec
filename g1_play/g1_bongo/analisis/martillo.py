@@ -45,6 +45,11 @@ COMPAS = [("der", "pequeno"), ("izq", "pequeno"), ("der", "pequeno"), ("izq", "p
 # golpe 8 suena en el pequeño. La derecha toca el pequeño (mitad del puente) y el grande (mitad del puente).
 COMPAS_ADAPTADO = COMPAS[:7] + [("izq", "pequeno")]
 REMAPEO_ADAPTADO = {"izq_grande": "izq_pequeno"}
+# opcion B (2026-12-10): ademas, los golpes 3 y 5 de la derecha (suaves, en la partitura en el pequeño) van al grande;
+# en el pequeño la derecha solo da el golpe 1 y la izquierda tiene el parche casi para ella
+COMPAS_B = COMPAS[:2] + [("der", "grande"), ("izq", "pequeno"), ("der", "grande"), ("izq", "pequeno"),
+                         ("der", "grande"), ("izq", "pequeno")]
+REMAPEO_B = {"izq_grande": "izq_pequeno", "der_pequeno@3": "der_grande", "der_pequeno@5": "der_grande"}
 GOLPE = dict(bajar=0.15, subir=0.30, pasar=0.6)        # el golpe abierto de ahora: acelera al bajar, rebota al subir
 MEJORES = 4                                            # parejas de cada tambor que se prueban en el compas
 ALTO_PASO = 0.12                                       # m: el punto de paso de la vuelta, sobre la mitad del camino
@@ -143,6 +148,8 @@ def main():
     ap.add_argument("--dedos", type=float, nargs=2, metavar=("DER", "IZQ"), help="en el pequeño, hacia donde apuntan "
                     "los dedos de cada mano (grados en el plano del parche: 0 hacia el robot, 180 hacia fuera, +90 hacia "
                     "+t); de mas de lado ocupan menos ancho (2026-12-08: der -115, izq 135)")
+    ap.add_argument("--variante", choices=("adaptado", "b"), default="adaptado", help="el martillo adaptado (la "
+                    "izquierda siempre en el pequeño) o la opcion B (ademas, la derecha da los golpes 3 y 5 en el grande)")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
@@ -269,9 +276,9 @@ def main():
     # 4. el martillo adaptado: la izquierda siempre en el pequeño (mitad de fuera); la derecha en el pequeño y en el
     #    grande, las dos en la mitad del puente (un salto corto). Sin cruces.
     global COMPAS
-    COMPAS = COMPAS_ADAPTADO
+    COMPAS = COMPAS_B if a.variante == "b" else COMPAS_ADAPTADO
     der_p = [k for k in res if k[:2] == ("der", "pequeno") and res[k]["ok"]]
-    izq_p = [k for k in res if k[:2] == ("izq", "pequeno") and res[k]["ok"] and k[3] <= -30]
+    izq_p = [k for k in res if k[:2] == ("izq", "pequeno") and res[k]["ok"] and k[3] <= (0 if a.variante == "b" else -30)]
     der_g = [k for k in res if k[:2] == ("der", "grande") and res[k]["ok"] and k[3] <= -15]
     candidatos = []
     for kp, ki, kg in itertools.product(der_p, izq_p, der_g):
@@ -314,10 +321,10 @@ def main():
         else:
             mejor = adaptados[0]
             plan["martillo"] = dict(
-                modo="adaptado", puntos_mm={f"{k[0]}_{k[1]}": k[2:] for k in mejor["claves"]}, pasar=mejor["pasar"],
+                modo=a.variante, puntos_mm={f"{k[0]}_{k[1]}": k[2:] for k in mejor["claves"]}, pasar=mejor["pasar"],
                 dedos_grados={"der_pequeno": a.dedos[0], "izq_pequeno": a.dedos[1]} if a.dedos else {},
                 manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
-                remapeo=REMAPEO_ADAPTADO, salto_grados=mejor["salto_grados"],
+                remapeo=REMAPEO_B if a.variante == "b" else REMAPEO_ADAPTADO, salto_grados=mejor["salto_grados"],
                 posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via={})
         json.dump(plan, open(a.salida_plan, "w"), indent=1)
         print(f"plan del martillo ({plan['martillo']['modo']}): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, "

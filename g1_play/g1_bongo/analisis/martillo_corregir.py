@@ -107,7 +107,8 @@ def main():
         if ts < a.desde - 1e-9 or (a.hasta is not None and ts > a.hasta + 1e-9):
             continue
         clave = f"{LADOS[g['hand'].upper()]}_{TAMBORES[g['action'].upper()]}"
-        lado, tambor = remapeo.get(clave, clave).split("_")
+        pos = int(round(ts / paso)) % n_compas + 1
+        lado, tambor = remapeo.get(f"{clave}@{pos}", remapeo.get(clave, clave)).split("_")
         golpes.append(dict(t=ts, lado=lado, tambor=tambor, pos=int(round(ts / paso)) % n_compas + 1))
     golpes.sort(key=lambda g: g["t"])
 
