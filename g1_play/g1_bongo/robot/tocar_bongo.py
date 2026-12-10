@@ -104,6 +104,8 @@ PROPIO = {"der": "grande", "izq": "pequeno"}
 TIPOS_GOLPE = ("ABIERTO", "SUAVE")       # de la partitura: SUAVE, la mano se queda QUIETO_SUAVE s en el parche
 QUIETO_SUAVE = 0.05
 CAMBIO_MARGEN = 0.03                     # s: al cambiar de tambor, la mano llega a la alzada nueva este tiempo antes
+                                         # (--cambio-margen; en el robot el brazo va ~0.15 s detras: 2026-12-10, tras el
+                                         # salto del grande al pequeño el hombro se pasaba 3 grados y el golpe rozaba)
 CAMBIO_MAX = 0.35                        # s: y no tarda mas (mas lenta, sale del parche arrastrandose: otro contacto)
 RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera antes del primer golpe del ritmo: el brazo
                                          # (0.11 s de retraso) y el cuerpo (con la politica, la pelvis se va atras) se
@@ -571,13 +573,13 @@ class Bongo:
         for ks in por_mano.values():
             for i, k in enumerate(ks):
                 siguiente[k] = ks[i + 1] if i + 1 < len(ks) else k
-        # al cambiar de tambor, la subida usa todo el tiempo libre (hasta CAMBIO_MARGEN s antes de que empiece el golpe
+        # al cambiar de tambor, la subida usa todo el tiempo libre (hasta --cambio-margen s antes de que empiece el golpe
         # siguiente de esa mano): menos aceleracion lateral, menos giro del torso (en la simulacion, sin esto, la otra
         # mano se desviaba 2 cm)
         subidas = []
         for k in range(len(seq)):
             j = siguiente[k]
-            libre = t_inicio[j] - t_inicio[k] - bajadas[k] - quietos[k] - CAMBIO_MARGEN
+            libre = t_inicio[j] - t_inicio[k] - bajadas[k] - quietos[k] - getattr(self.a, "cambio_margen", CAMBIO_MARGEN)
             subidas.append(max(ts, min(libre, CAMBIO_MAX)) if j != k and seq[j][4] != seq[k][4] else ts)
         base = espera.copy()
         for lado, ks in por_mano.items():
@@ -792,6 +794,8 @@ def main():
                     "posicion medida en los brazos")
     ap.add_argument("--pasar", type=float, default=0.25, help="golpes: la consigna pasa del contacto esta fraccion "
                     "del camino de la alzada al contacto")
+    ap.add_argument("--cambio-margen", type=float, default=CAMBIO_MARGEN, help="--martillo: al cambiar de tambor, la "
+                    "consigna llega a la alzada nueva este tiempo (s) antes de empezar a bajar (la subida, mas rapida)")
     a = ap.parse_args()
     if a.lento < 1.0:
         sys.exit("--lento no puede ser menor que 1")

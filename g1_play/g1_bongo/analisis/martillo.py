@@ -50,6 +50,11 @@ REMAPEO_ADAPTADO = {"izq_grande": "izq_pequeno"}
 COMPAS_B = COMPAS[:2] + [("der", "grande"), ("izq", "pequeno"), ("der", "grande"), ("izq", "pequeno"),
                          ("der", "grande"), ("izq", "pequeno")]
 REMAPEO_B = {"izq_grande": "izq_pequeno", "der_pequeno@3": "der_grande", "der_pequeno@5": "der_grande"}
+# cada mano en su tambor (2026-12-10, elegido por el usuario): la derecha siempre en el grande y la izquierda siempre en
+# el pequeño; sin saltos (con la opcion B, el golpe 1 de la derecha, que venia del grande, entraba de lado y no sonaba)
+# ni parche compartido. Suenan 4 y 4 por compas (la partitura: 6 en el pequeño y 2 en el grande)
+COMPAS_PROPIO = [("der", "grande"), ("izq", "pequeno")] * 4
+REMAPEO_PROPIO = {"izq_grande": "izq_pequeno", "der_pequeno": "der_grande"}
 GOLPE = dict(bajar=0.15, subir=0.30, pasar=0.6)        # el golpe abierto de ahora: acelera al bajar, rebota al subir
 MEJORES = 4                                            # parejas de cada tambor que se prueban en el compas
 ALTO_PASO = 0.12                                       # m: el punto de paso de la vuelta, sobre la mitad del camino
@@ -83,6 +88,21 @@ def trayectoria(postura, via, lado, t, golpe=GOLPE):
         if j + 1 == len(golpes) or t < golpes[j + 1][0]:
             return siguiente
     return postura[(lado, golpes[-1][1])][1]
+
+
+def radio_puntas(m, d, q0, lado, tambor, q):
+    """La punta mas lejana del centro del parche (mm, en el plano del parche) con la mano lado en la postura q."""
+    h = C.mano(lado, tambor)
+    d.qpos[:] = q0
+    d.qpos[h["qadr"]] = q
+    mujoco.mj_kinematics(m, d)
+    sid = m.site(f"centro_parche_{tambor}").id
+    n = d.site_xmat[sid].reshape(3, 3)[:, 2]
+    er = np.array([-1.0, 0, 0]) - (np.array([-1.0, 0, 0]) @ n) * n
+    er /= np.linalg.norm(er)
+    et = np.cross(n, er)
+    P = d.xpos[h["cuerpo"]] + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T - d.site_xpos[sid]
+    return float(np.hypot(P @ er, P @ et).max() * 1000)
 
 
 def distancia_geoms(m, d, a, b, maximo=0.2):
@@ -143,16 +163,22 @@ def main():
     ap.add_argument("--salida", default=os.path.join(C.RESULTADOS, "martillo_geometria.json"))
     ap.add_argument("--plan", help="plan de plan_bongo.py (los caminos de ida y vuelta) para --salida-plan")
     ap.add_argument("--salida-plan", help="el plan del martillo (con --plan)")
-    ap.add_argument("--puntos", nargs=3, metavar=("DER_PEQ", "IZQ_PEQ", "DER_GRANDE"), help="el martillo adaptado con "
-                    "estos puntos (r,t en mm, p. ej. 40,45 60,-45 20,-60) en vez del de mas espacio")
+    ap.add_argument("--puntos", nargs="+", help="el martillo adaptado con estos puntos (r,t en mm): DER_PEQ IZQ_PEQ "
+                    "DER_GRANDE (p. ej. 40,45 60,-45 20,-60) en vez del de mas espacio; con --variante propio, DER_GRANDE "
+                    "IZQ_PEQ")
     ap.add_argument("--dedos", type=float, nargs=2, metavar=("DER", "IZQ"), help="en el pequeño, hacia donde apuntan "
                     "los dedos de cada mano (grados en el plano del parche: 0 hacia el robot, 180 hacia fuera, +90 hacia "
                     "+t); de mas de lado ocupan menos ancho (2026-12-08: der -115, izq 135)")
-    ap.add_argument("--variante", choices=("adaptado", "b"), default="adaptado", help="el martillo adaptado (la "
-                    "izquierda siempre en el pequeño) o la opcion B (ademas, la derecha da los golpes 3 y 5 en el grande)")
+    ap.add_argument("--variante", choices=("adaptado", "b", "propio"), default="adaptado", help="el martillo adaptado "
+                    "(la izquierda siempre en el pequeño), la opcion B (ademas, la derecha da los golpes 3 y 5 en el "
+                    "grande) o propio (cada mano siempre en su tambor, en el punto con las puntas mas centradas)")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
+    if a.puntos and len(a.puntos) != (2 if a.variante == "propio" else 3):
+        sys.exit("--puntos: DER_PEQ IZQ_PEQ DER_GRANDE (con --variante propio, DER_GRANDE IZQ_PEQ)")
+    if a.puntos and a.variante == "propio":
+        a.puntos = ["0,0", a.puntos[1], a.puntos[0]]     # el orden de siempre; DER_PEQ no se usa
     med = json.load(open(a.medido))
     col = med["colocacion"]
     print(f"bongo medido ({med['captura']}): {col['distancia']:.3f} m, {col['inclinacion']:+.1f} grados, lateral "
@@ -187,7 +213,8 @@ def main():
         solo = None                                    # con --puntos, solo esos puntos (mucho mas rapido)
         if a.puntos:
             dp, ip, dg = [tuple(int(v) for v in p.split(",")) for p in a.puntos]
-            solo = {("der", "pequeno", *dp), ("izq", "pequeno", *ip), ("der", "grande", *dg)}
+            solo = {("izq", "pequeno", *ip), ("der", "grande", *dg)} | (set() if a.variante == "propio"
+                                                                          else {("der", "pequeno", *dp)})
             for tb_, rr in (("pequeno", dp[0]), ("pequeno", ip[0]), ("grande", dg[0])):
                 if rr not in PUNTOS_R[tb_]:
                     PUNTOS_R[tb_] = tuple(sorted(set(PUNTOS_R[tb_]) | {rr}))
@@ -199,6 +226,8 @@ def main():
             C.E["q0"][:] = q0
             C.E["q0"][otra["qadr"]] = reposo17[3:10] if lado == "der" else reposo17[10:17]
             for tambor in ("grande", "pequeno"):
+                if a.variante == "propio" and (lado, tambor) not in (("der", "grande"), ("izq", "pequeno")):
+                    continue                           # cada mano solo en su tambor
                 previas = []
                 for r, t in itertools.product(PUNTOS_R[tambor], PUNTOS_T):
                     if solo is not None and (lado, tambor, r, t) not in solo:
@@ -276,6 +305,8 @@ def main():
     # 4. el martillo adaptado: la izquierda siempre en el pequeño (mitad de fuera); la derecha en el pequeño y en el
     #    grande, las dos en la mitad del puente (un salto corto). Sin cruces.
     global COMPAS
+    if a.variante == "propio":
+        return propio(a, m, d, q0, col, correccion, res, hd, hi)
     COMPAS = COMPAS_B if a.variante == "b" else COMPAS_ADAPTADO
     der_p = [k for k in res if k[:2] == ("der", "pequeno") and res[k]["ok"]]
     izq_p = [k for k in res if k[:2] == ("izq", "pequeno") and res[k]["ok"] and k[3] <= (0 if a.variante == "b" else -30)]
@@ -329,6 +360,62 @@ def main():
         json.dump(plan, open(a.salida_plan, "w"), indent=1)
         print(f"plan del martillo ({plan['martillo']['modo']}): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, "
               f"brazos a {mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
+
+
+def propio(a, m, d, q0, col, correccion, res, hd, hi):
+    """Cada mano en su tambor: los puntos de la cuadricula con las puntas mas centradas (con la correccion de cada mano),
+    un compas con cada pareja (espacio entre manos, choques) y el plan."""
+    global COMPAS
+    COMPAS = COMPAS_PROPIO
+    limite = {tb: m.geom(f"parche_{tb}").size[0] * 1000 - 6 for tb in ("grande", "pequeno")}
+    radios = {}
+    for k in res:
+        if res[k]["ok"] and k[:2] in (("der", "grande"), ("izq", "pequeno")):
+            PB.colocar(col, -correccion[k[0]])
+            radios[k] = radio_puntas(m, d, q0, k[0], k[1], np.array(res[k]["q"]))
+    PB.colocar(col)
+    d.qpos[:] = q0
+    elegidos = {}
+    for lado, tb in (("der", "grande"), ("izq", "pequeno")):
+        ks = sorted([k for k in radios if k[:2] == (lado, tb)], key=radios.get)
+        if a.puntos:
+            quiero = tuple(int(v) for v in a.puntos[2 if lado == "der" else 1].split(","))
+            ks = [k for k in ks if k[2:] == quiero]
+        if not ks:
+            sys.exit(f"{lado} en el {tb}: ningun punto" + (f" en --puntos {a.puntos}" if a.puntos else ""))
+        elegidos[lado] = ks[:MEJORES]
+        print(f"  {lado} en el {tb}: las puntas mas centradas: " + "; ".join(
+            f"({k[2]},{k[3]:+d}) {radios[k]:.0f} mm" for k in ks[:6]) + f" (el limite, {limite[tb]:.0f})")
+    opciones = []
+    for kd, ki in itertools.product(elegidos["der"], elegidos["izq"]):
+        post = {("der", "grande"): kd, ("izq", "pequeno"): ki}
+        post = {k: (np.array(res[v]["q"]), np.array(res[v]["q_alzada"])) for k, v in post.items()}
+        for pasar in (0.6, 0.3):
+            dm, db, cuando, choques = compas(m, d, post, {}, hd, hi, dict(GOLPE, pasar=pasar))
+            opciones.append(dict(claves=[list(kd), list(ki)], pasar=pasar, manos_mm=dm * 1000, brazos_mm=db * 1000,
+                                 cuando_s=cuando, choques=choques, radios_mm=[radios[kd], radios[ki]],
+                                 postura={f"{l_}_{tb}": [x.tolist() for x in v] for (l_, tb), v in post.items()}))
+    opciones.sort(key=lambda c: (len(c["choques"]) > 0, round(max(c["radios_mm"][0] / limite["grande"],
+                                                                     c["radios_mm"][1] / limite["pequeno"]), 2),
+                                 -min(c["manos_mm"], c["brazos_mm"])))
+    print("\n  cada mano en su tambor (la derecha en el grande, la izquierda en el pequeño):")
+    for c in opciones[:5]:
+        kd, ki = c["claves"]
+        print(f"    der grande {tuple(kd[2:])} (puntas a {c['radios_mm'][0]:.0f} mm), izq pequeno {tuple(ki[2:])} (puntas "
+              f"a {c['radios_mm'][1]:.0f} mm), pasar {c['pasar']}: manos a {c['manos_mm']:.0f} mm, brazos a "
+              f"{c['brazos_mm']:.0f} mm" + (f"; CHOCA {c['choques'][:2]}" if c["choques"] else ""))
+    if a.plan and a.salida_plan:
+        plan = json.load(open(a.plan))
+        mejor = opciones[0]
+        plan["martillo"] = dict(
+            modo="propio", puntos_mm={f"{k[0]}_{k[1]}": k[2:] for k in mejor["claves"]}, pasar=mejor["pasar"],
+            dedos_grados={}, manos_mm=mejor["manos_mm"], brazos_mm=mejor["brazos_mm"], choques=mejor["choques"],
+            radios_mm=dict(zip(("der_grande", "izq_pequeno"), mejor["radios_mm"])), remapeo=REMAPEO_PROPIO,
+            salto_grados=0.0, posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via={},
+            paso_s=PASO, compas=8, desfase_ms={})
+        json.dump(plan, open(a.salida_plan, "w"), indent=1)
+        print(f"plan del martillo (propio): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, brazos a "
+              f"{mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
 
 
 if __name__ == "__main__":

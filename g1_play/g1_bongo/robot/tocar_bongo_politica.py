@@ -387,6 +387,8 @@ def main():
                     "la posicion medida en los brazos (en los golpes)")
     ap.add_argument("--pasar", type=float, default=0.25, help="golpes: la consigna pasa del contacto esta fraccion "
                     "del camino de la alzada al contacto")
+    ap.add_argument("--cambio-margen", type=float, default=TB.CAMBIO_MARGEN, help="--martillo: al cambiar de tambor, la "
+                    "consigna llega a la alzada nueva este tiempo (s) antes de empezar a bajar (la subida, mas rapida)")
     ap.add_argument("--kp", type=float, default=1.0, help="kp de los brazos, veces el del entrenamiento (0.25-3)")
     ap.add_argument("--kd", type=float, default=1.0, help="kd de los brazos, veces el del entrenamiento (0.2-4)")
     ap.add_argument("--abajo", type=float, default=None, help="golpes: s que la consigna se queda abajo (x --lento; "
