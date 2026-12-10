@@ -878,8 +878,22 @@ paquete viejo con el `deploy.py`, las piernas y la pose nuevos; su arranque auto
 ~/venvs/g1sim/bin/python sim/sim_politica.py --politica "$HOME/Documents/G1 Bongos/sim_bongo152_legsimp10000" \
     --latencia-ms 20 --deploy-args="--sin_voz" --medido analisis/resultados/bongo_medido.json
 ```
-Falta medir en el robot la respuesta del brazo (etapa `identificar`; sin la cola debería ir ~100 ms antes) y, con eso,
-la latencia de la simulación, los desfases de tiempo y las esperas del martillo.
+**Retrasos (2026-12-10).** Nuestras medidas del brazo estaban atrasadas por nuestro propio programa: el manejador de
+`rt/lowstate` (500 Hz) convertía cada mensaje en Python y atrasaba el hilo de DDS, así que `rt/lowstate` y `rt/lowcmd`
+llegaban tarde (`rt/lowcmd` ~200 ms; se contaban 20-34 de sus 50/s). Ahora `tocar_bongo(_politica).py` solo guarda el
+mensaje y lo convierte al pedirlo, y sus suscriptores van sin la cola del SDK. El registro lleva además lo que manda
+`deploy.py` (`cmd_<junta>`), e `identificar_brazo.py` separa los tramos. Con la política nueva, en el robot:
+
+| | Consigna → `deploy.py` | `deploy.py` → motor | Total (ajuste) |
+|---|---|---|---|
+| Robot (.152) | 110-120 ms | 0-30 ms (muñecas 50-110) | 0,13-0,16 s |
+| Simulación, `--latencia-ms 20` | 22 ms | 50 ms | 0,05-0,08 s |
+| Simulación, además `tocar_bongo_politica.py --retraso-sim 90` | 112 ms | 50-58 ms | 0,14-0,17 s |
+
+En el robot, `deploy.py` aplica la consigna ~90 ms más tarde que en la simulación (el mismo código): la CPU del PC2
+(sin investigar; su registro `.npz` solo se guarda al pararlo). `--latencia-ms` del simulador retrasa también las
+piernas (con 90 ms el robot se cae), por eso el retraso de los brazos va en `--retraso-sim` (por defecto 0; 80-90 para
+parecerse al robot).
 
 ### El martillo (partitura «extendida»): geometría (2026-12-07, análisis)
 

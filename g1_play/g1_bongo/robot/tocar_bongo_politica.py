@@ -27,7 +27,7 @@ En el PC2 (~/utec/bongo, con tocar_bongo.py, g1.py y el plan al lado):
 ANTES, en el robot: de pie con la politica (./lanzar.sh brazos, start, grua, A, cuerda floja), en el arnes, alguien
 con el mando ([select]: amortiguado; de pie, el robot cae al arnes), nadie cerca de los brazos, el bongo donde se midio.
 """
-import argparse, glob, json, os, subprocess, sys, time
+import argparse, collections, glob, json, os, subprocess, sys, time
 import numpy as np
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
@@ -102,6 +102,7 @@ class BongoPolitica(TB.Bongo):
         self.sub_ref.Init(lambda m: self.n_ref.__setitem__(0, self.n_ref[0] + 1))
         self.sub_cmd = ChannelSubscriber("rt/lowcmd", LowCmd_)             # deploy.py
         self.cmd_q = np.full(len(g1.ARM_SDK), np.nan)   # lo ultimo que deploy.py mando a la cintura y los brazos
+        self._cola_sim = collections.deque()
         self.sub_cmd.Init(self._on_cmd)
         self._LowCmd, self._ChannelPublisher = LowCmd_, ChannelPublisher
         self.msg = unitree_hg_msg_dds__LowCmd_()
@@ -239,6 +240,11 @@ class BongoPolitica(TB.Bongo):
         self.q_des_antes = self.q_des.copy()
         if self.peso > 0.99:                       # en cada brazo, la consigna como mucho a MAX_ERROR de la medida
             q = TB.limitar(q, qm, self.a.max_error if golpe else TB.MAX_ERROR)
+        if not self.a.robot and self.a.retraso_sim > 0:    # simulacion: el retraso de deploy.py en el robot
+            self._cola_sim.append((time.monotonic(), q.copy()))
+            while len(self._cola_sim) > 1 and self._cola_sim[1][0] <= time.monotonic() - self.a.retraso_sim / 1000:
+                self._cola_sim.popleft()
+            q = self._cola_sim[0][1]
         for k, i in enumerate(g1.ARM_SDK):
             self.msg.motor_cmd[i].q = float(q[k])
         self.pub.Write(self.msg)
@@ -358,6 +364,9 @@ def main():
                     "velocity (mas lento, mas suave)")
     ap.add_argument("--martillo", action="store_true", help="ritmo con --partitura: las manos en los dos tambores, con "
                     "las posturas del plan de analisis/martillo.py")
+    ap.add_argument("--retraso-sim", type=float, default=0.0, help="solo en la simulacion: ms que se retrasa la consigna "
+                    "de los brazos antes de publicarla (en el robot, deploy.py la aplica ~90 ms mas tarde que en la "
+                    "simulacion: 2026-12-10, piernas legsimp10000)")
     ap.add_argument("--estirar", type=float, default=1.0, help="ritmo con --partitura: los tiempos de la partitura por "
                     "este factor (2: a la mitad de tempo; los golpes son los mismos)")
     ap.add_argument("--solo-alzadas", type=float, default=0.0, help="ritmo: ir a las alzadas del primer golpe de cada "
