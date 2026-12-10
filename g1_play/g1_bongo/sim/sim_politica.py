@@ -253,6 +253,8 @@ def main():
     ap.add_argument("--deploy-log", help="--log de deploy.py (npz)")
     ap.add_argument("--latencia-ms", type=float, default=20.0, help="retraso de rt/lowcmd a los motores (su simular.sh: "
                     "20; con 70, el brazo va con el retraso medido en el robot, 0.11 s)")
+    ap.add_argument("--deploy-args", default="", help="mas argumentos de deploy.py (p. ej. '--sin_voz --arm_speed 5' "
+                    "con el paquete g1_split_*_legsimp10000)")
     a = ap.parse_args()
     if a.medido:
         col = json.load(open(a.medido))["colocacion"]
@@ -293,6 +295,7 @@ def main():
     sys.argv += [] if a.pagina else ["--no_browser"]
     sys.argv += ["--no_viewer"] if a.sin_visor else []
     sys.argv += ["--deploy_log", os.path.abspath(a.deploy_log)] if a.deploy_log else []
+    sys.argv += [f"--deploy_args={a.deploy_args}"] if a.deploy_args else []   # con = (empieza por --)
     try:
         srm.main()
     finally:

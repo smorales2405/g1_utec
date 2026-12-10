@@ -856,6 +856,31 @@ cd ~/Documents/g1_utec/g1_play/g1_bongo
 ./tocar_cancion.sh --solo-preparar    # mide y deja el plan en el PC2, sin mover el robot (con --sin-espera)
 ```
 
+### Política nueva: `g1_split_bongo152_20261204_legsimp10000` (2026-12-10)
+
+Las piernas del paquete de la pandereta (`g1_split_pandereta_20261204_legsimp10000`, del .151): ajuste fino contra los
+picos de fuerza (`legs_impacto`, model_10000) y un `deploy.py` que lee `rt/arm_reference` sin la cola del SDK (en el
+.151 la cola atrasaba ~100 ms la entrada de brazos), con `--arm_speed` hasta 12 rad/s (por defecto 3), `--state_hold`,
+`--tilt_arms` y el mando del G1. La copia para el .152 (fuera del repo: `~/Documents/G1 Bongos/` y, en el robot,
+`~/utec/g1_split_bongo152_20261204_legsimp10000`, junto a la de antes):
+- `comun.sh` comprueba 192.168.0.152; `./lanzar.sh brazos` = `--arms none --arm_input --palm_mass 0 0` (el del .151
+  pasaba `0 0.4`: la pandereta en la mano derecha);
+- `data/pose_reposo.json` = la del .152 (hombros roll ±7,5°, muñecas en 0; la del .151 tiene la muñeca derecha a −90°);
+- sin los scripts de la pandereta.
+
+El mando: al lanzar queda en cero par; **L2+B 3 s** → amortiguado → **L2+arriba** pose de inicio → bajar la grúa →
+**R2+A** política; **L2+B** o select: amortiguado y salir.
+
+`tocar_bongo_politica.py` busca el registro de `deploy.py` en la carpeta del que corre (vale con los dos paquetes) y no
+arranca si `--palm_mass` no es `0 0`. Simulación: `~/Documents/G1 Bongos/sim_bongo152_legsimp10000` (el simulador del
+paquete viejo con el `deploy.py`, las piernas y la pose nuevos; su arranque automático pulsa los botones nuevos):
+```bash
+~/venvs/g1sim/bin/python sim/sim_politica.py --politica "$HOME/Documents/G1 Bongos/sim_bongo152_legsimp10000" \
+    --latencia-ms 20 --deploy-args="--sin_voz" --medido analisis/resultados/bongo_medido.json
+```
+Falta medir en el robot la respuesta del brazo (etapa `identificar`; sin la cola debería ir ~100 ms antes) y, con eso,
+la latencia de la simulación, los desfases de tiempo y las esperas del martillo.
+
 ### El martillo (partitura «extendida»): geometría (2026-12-07, análisis)
 
 La partitura `Am_blancas_extendida_119bpm.json` es un martillo de bongó: 501 golpes, uno cada 0,252 s alternando las

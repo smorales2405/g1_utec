@@ -292,15 +292,27 @@ def comprobar_deploy(robot):
     args = lineas[0].split()
     if "--arm_input" not in args or "--arms" not in args or args[args.index("--arms") + 1] != "none":
         sys.exit(f"deploy.py no esta con --arm_input --arms none (lanzar.sh brazos): {lineas[0]}")
-    aviso(f"deploy.py: {' '.join(args[args.index(next(a for a in args if a.endswith('deploy.py'))):])}")
+    if "--palm_mass" in args:                      # el paquete de la pandereta (.151) pasa 0 0.4: aqui no hay pandereta
+        masas = args[args.index("--palm_mass") + 1:args.index("--palm_mass") + 3]
+        if any(abs(float(x)) > 1e-6 for x in masas):
+            sys.exit(f"deploy.py con --palm_mass {' '.join(masas)}: en el .152 (manos de goma, sin pandereta) tiene que ser "
+                     "0 0 (./lanzar.sh brazos de g1_split_bongo152_*)")
+    camino = next(a for a in args if a.endswith("deploy.py"))
+    aviso(f"deploy.py: {' '.join(args[args.index(camino):])}")
     if not robot:
         return
-    registros = sorted(glob.glob(os.path.join(PAQUETE_ROBOT, "logs", "*.log")), key=os.path.getmtime)
+    # el paquete de la politica es el del deploy.py que corre (<paquete>/scripts/sim2real/deploy.py): el de la goma
+    # (g1_split_goma_*) o, desde 2026-12-10, g1_split_bongo152_* (piernas legsimp10000)
+    paquete = os.path.dirname(os.path.dirname(os.path.dirname(camino))) if os.path.isabs(camino) else PAQUETE_ROBOT
+    registros = sorted(glob.glob(os.path.join(paquete, "logs", "*.log")), key=os.path.getmtime)
     if not registros:
-        sys.exit(f"no encuentro el registro de deploy.py en {PAQUETE_ROBOT}/logs")
+        sys.exit(f"no encuentro el registro de deploy.py en {paquete}/logs")
     texto = open(registros[-1]).read()
     corriendo = texto.rfind("Policies running")
-    parado = max(texto.rfind("Damping mode"), texto.rfind("stopping"), texto.rfind("Tilt limit"))
+    # parado despues de la politica: el paquete viejo dice "Damping mode. Exit." o "...: stopping."; el nuevo vuelve a
+    # "Damping (as in debug mode)" (L2+B) o "Zero torque" y su limite de inclinacion termina en ": damping."
+    parado = max(texto.rfind(m) for m in ("Damping mode", ": stopping.", "Tilt limit", "Damping (as in debug mode)",
+                                          "Zero torque"))
     if corriendo < 0 or parado > corriendo:
         sys.exit(f"{registros[-1]}: la politica no esta activa (falta 'Policies running' o se detuvo despues)")
     aviso(f"registro de deploy.py: {os.path.basename(registros[-1])}, politica activa")

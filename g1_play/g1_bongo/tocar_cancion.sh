@@ -38,6 +38,7 @@ R="unitree@$ROBOT"
 PARTITURA=${PARTITURA:-"$HOME/Documents/G1 Bongos/Am_blancas_simple_119bpm.json"}
 BORDE=${BORDE:-"0.010 0.020"}
 TEMP_MAX=${TEMP_MAX:-90}
+LENTO_ESPERA=${LENTO_ESPERA:-1}           # la espera mas lenta (2026-12-10: con el robot frio la muñeca derecha se atrasaba)
 export GANANCIA=${GANANCIA:-60}
 MAC=f8:f6:b7:f1:79:76
 PY='~/utec/teleoperacion/env_tv/bin/python'
@@ -208,7 +209,7 @@ if [ $SIN_ESPERA = 0 ]; then
     paso "3. ESPERA sin tocar el bongo: las manos 6 cm sobre los parches, 18 s, con dos capturas"
     scp -q "$TMP/plan_provisional.json" "$R:~/utec/bongo/plan_politica.json"
     confirmar "El robot va a subir los brazos sobre el bongo (sin tocarlo) y volver."
-    lanzar_pc2 espera "--etapa espera --quieto 18 --plan plan_politica.json --lento 1 --temp-max $TEMP_MAX --registro-hz 100"
+    lanzar_pc2 espera "--etapa espera --quieto 18 --plan plan_politica.json --lento $LENTO_ESPERA --temp-max $TEMP_MAX --registro-hz 100"
     seguir_pc2 "$LOG" capturas
     [ "$CAPTURAS_OK" = 2 ] || { echo "no salieron las dos capturas de la espera: repetir el script" >&2; exit 1; }
 
