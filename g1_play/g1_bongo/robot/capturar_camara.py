@@ -57,7 +57,7 @@ def main():
             modos.add(int(m.mode_machine))
 
     sub = ChannelSubscriber("rt/lowstate", LowState_)
-    sub.Init(recibir, 10)
+    sub.Init(recibir)                     # sin cola: el estado mas nuevo
 
     video, cfg = rs.pipeline(), rs.config()
     cfg.enable_stream(rs.stream.depth, ANCHO, ALTO, rs.format.z16, FPS)

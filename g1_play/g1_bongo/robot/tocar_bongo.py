@@ -279,10 +279,10 @@ class Bongo:
         ChannelFactoryInitialize(0 if a.robot else 1, self.iface)
         self.estado = Estado()
         self.sub = ChannelSubscriber("rt/lowstate", LowState_)
-        self.sub.Init(self.estado.recibir, 10)
+        self.sub.Init(self.estado.recibir)          # sin cola (ver tocar_bongo_politica.py)
         self._otros = [0]
         self.sub_arm = ChannelSubscriber("rt/arm_sdk", LowCmd_)       # para ver si publica alguien mas
-        self.sub_arm.Init(lambda m: self._otros.__setitem__(0, self._otros[0] + 1), 10)
+        self.sub_arm.Init(lambda m: self._otros.__setitem__(0, self._otros[0] + 1))
         self._LowCmd, self._ChannelPublisher = LowCmd_, ChannelPublisher
         self.msg, self.crc = unitree_hg_msg_dds__LowCmd_(), CRC()
         urdf = next((u for u in URDFS if os.path.exists(u)), None)

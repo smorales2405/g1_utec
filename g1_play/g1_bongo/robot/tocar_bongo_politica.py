@@ -88,12 +88,15 @@ class BongoPolitica(TB.Bongo):
         ChannelFactoryInitialize(0 if a.robot else 1, self.iface)
         self.estado = EstadoPolitica()
         self.sub = ChannelSubscriber("rt/lowstate", LowState_)
-        self.sub.Init(self.estado.recibir, 10)
+        # sin cola: con la del SDK (10), si este hilo se atrasa, se descartan los mensajes NUEVOS y se procesan los viejos
+        # (2026-12-10: rt/lowcmd llegaba ~245 ms tarde y se contaban 20-34/s de 50; deploy.py nuevo hace lo mismo)
+        self.sub.Init(self.estado.recibir)
         self.n_ref, self.n_cmd = [0], [0]
         self.sub_ref = ChannelSubscriber("rt/arm_reference", LowCmd_)      # para ver si publica alguien mas
-        self.sub_ref.Init(lambda m: self.n_ref.__setitem__(0, self.n_ref[0] + 1), 10)
+        self.sub_ref.Init(lambda m: self.n_ref.__setitem__(0, self.n_ref[0] + 1))
         self.sub_cmd = ChannelSubscriber("rt/lowcmd", LowCmd_)             # deploy.py
-        self.sub_cmd.Init(lambda m: self.n_cmd.__setitem__(0, self.n_cmd[0] + 1), 10)
+        self.cmd_q = np.full(len(g1.ARM_SDK), np.nan)   # lo ultimo que deploy.py mando a la cintura y los brazos
+        self.sub_cmd.Init(self._on_cmd)
         self._LowCmd, self._ChannelPublisher = LowCmd_, ChannelPublisher
         self.msg = unitree_hg_msg_dds__LowCmd_()
         self.parar, self.volviendo, self.urgente = False, False, False
@@ -108,6 +111,12 @@ class BongoPolitica(TB.Bongo):
         self.kp_factor, self.kd_factor = a.kp, a.kd
         self.giro_ref, self.giro, self.giro_comp, self.giro_max = None, 0.0, 0.0, 0.0
         self.temp_max = None
+
+    def _on_cmd(self, m):
+        """rt/lowcmd de deploy.py: se cuenta y se guarda su consigna de cintura y brazos (para el registro: lo que
+        tarda deploy.py en recoger rt/arm_reference y lo que tarda el motor en seguir su orden, por separado)."""
+        self.n_cmd[0] += 1
+        self.cmd_q = np.array([m.motor_cmd[i].q for i in g1.ARM_SDK])
 
     # --- comprobaciones ---
     def preparar(self):
@@ -229,7 +238,7 @@ class BongoPolitica(TB.Bongo):
         if ahora - self._t_reg >= self.dt_registro - 1e-4:
             self._t_reg = ahora
             self.registro.append((ahora, self.fase, self.peso, self.q_des.copy(), qm.copy(), tau29[g1.ARM_SDK].copy(),
-                                  q29[g1.PIERNAS].copy(), self.giro, self.giro_comp))
+                                  q29[g1.PIERNAS].copy(), self.giro, self.giro_comp, self.cmd_q.copy()))
         self.t_sig += 1.0 / self.hz
         time.sleep(max(0.0, self.t_sig - time.monotonic()))
         if time.monotonic() - self.t_sig > 0.1:
@@ -266,11 +275,12 @@ class BongoPolitica(TB.Bongo):
         piernas = [g1.MOTORES[i] for i in g1.PIERNAS]
         with open(ruta, "w") as f:
             f.write("t,fase,peso," + ",".join(f"{p}_{n}" for p in ("des", "med", "tau") for n in TB.JUNTAS) + ","
-                    + ",".join(f"med_{n}" for n in piernas) + ",giro_pelvis,giro_cintura\n")
+                    + ",".join(f"med_{n}" for n in piernas) + ",giro_pelvis,giro_cintura,"
+                    + ",".join(f"cmd_{n}" for n in TB.JUNTAS) + "\n")
             t0 = self.registro[0][0] if self.registro else 0.0
-            for t, fase, w, qd, qm, tau, qp, gp, gc in self.registro:
-                f.write(f"{t - t0:.3f},{fase},{w:.4f}," + ",".join(f"{x:.5f}" for x in np.r_[qd, qm, tau, qp, gp, gc])
-                        + "\n")
+            for t, fase, w, qd, qm, tau, qp, gp, gc, qc in self.registro:
+                f.write(f"{t - t0:.3f},{fase},{w:.4f},"
+                        + ",".join(f"{x:.5f}" for x in np.r_[qd, qm, tau, qp, gp, gc, qc]) + "\n")
         err = [np.degrees(np.abs(qm - qd)[TB.BRAZOS].max()) for _, _, w, qd, qm, *_ in self.registro if w > 0.99]
         aviso(f"registro: {ruta}" + (f"; mayor error de seguimiento {max(err):.1f} grados" if err else ""))
 

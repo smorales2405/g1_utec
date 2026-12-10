@@ -29,7 +29,7 @@ def filtro(x, t, tau, retraso):
 def ajustar(t, qd, qm):
     mejor = None
     for tau in np.arange(0.01, 0.50, 0.01):
-        for retraso in np.arange(0.0, 0.12, 0.01):
+        for retraso in np.arange(0.0, 0.30, 0.01):   # hasta 0.3 (con 0.12 los dos paquetes salian en el tope)
             e = qm - filtro(qd, t, tau, retraso)
             rms = np.sqrt(np.mean(e ** 2))
             if mejor is None or rms < mejor[0]:
@@ -43,6 +43,14 @@ def main():
     a = ap.parse_args()
     t, fase, qd, qm, tau = A.leer(a.registro)
     print(f"{os.path.basename(a.registro)}: {len(t) / t[-1]:.0f} muestras/s")
+    # desde 2026-12-10 el registro de tocar_bongo_politica.py trae lo que deploy.py manda a los motores (cmd_<junta>):
+    # entonces el retraso se parte en consigna -> deploy.py y deploy.py -> motor
+    cab = open(a.registro).readline().strip().split(",")
+    cmd = None
+    if any(c.startswith("cmd_") for c in cab):
+        i0 = cab.index(next(c for c in cab if c.startswith("cmd_")))
+        filas = [l.strip().split(",") for l in open(a.registro).readlines()[1:]]
+        cmd = np.array([[float(v) for v in r[i0:i0 + 17]] for r in filas])
     print(f"{'junta':18s} {'kp':>4s}  {'tau (s)':>7s} {'retraso':>7s} {'rms':>6s}   {'t 90 %':>6s}  {'par: salto medido (Nm)':>22s}")
     bloques = list(dict.fromkeys(f.split("_")[1][2:] for f in fase if f.startswith("id_kp")))
     for kp in bloques:
@@ -62,6 +70,11 @@ def main():
                 salto = tau[s[i0[0]]:s[i0[0]] + 100, j]
                 dpar = salto.max() - salto.min()
             print(f"{nombre:18s} {kp:>4s}  {tc:7.2f} {ret:7.2f} {np.degrees(rms):5.2f}g   {t90:6.2f}  {dpar:22.2f}")
+            if cmd is not None and np.isfinite(cmd[s, j]).all():
+                _, tc1, ret1 = ajustar(tt, qd[s, j], cmd[s, j])
+                _, tc2, ret2 = ajustar(tt, cmd[s, j], qm[s, j])
+                print(f"{'':18s} {'':>4s}  consigna -> deploy.py: tau {tc1:.2f} retraso {ret1:.2f}; "
+                      f"deploy.py -> motor: tau {tc2:.2f} retraso {ret2:.2f}")
 
 
 if __name__ == "__main__":
