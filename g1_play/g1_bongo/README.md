@@ -1008,6 +1008,44 @@ En el PC2, con la política activa: `~/utec/teleoperacion/env_tv/bin/python toca
 espera --plan plan_politica.json` (con `tocar_bongo.py`, `g1.py` y el plan al lado; `--comprobar`: solo las
 comprobaciones).
 
+### El martillo con cada mano en su tambor (2026-12-10, la canción entera en el robot)
+
+Con la política nueva y el stand inclinado ~16° (el teléfono marcaba 17–18°) a ~0,45 m, la **opción B**
+(`martillo.py --variante b`: la derecha da también los golpes 3 y 5 en el grande) no salió: el golpe 1 de la derecha,
+que llega del grande con un salto de 26–28° de hombro (a 32° de inclinación eran ~14°), entraba al pequeño de lado
+(0,35–0,49 m/s) y no sonaba en 4 de 5 compases, también con `--cambio-margen 0.10` (la consigna llega a la alzada
+nueva 0,10 s antes de bajar). La simulación no lo reproduce: su brazo sigue mejor la consigna.
+
+**Elegido por el usuario: cada mano en su tambor** (`--variante propio`): la derecha siempre en el grande y la izquierda
+siempre en el pequeño (4 y 4 por compás; la partitura pide 6 en el pequeño y 2 en el grande), en el punto con las
+puntas más centradas; el plan, con el cuerpo y las manos de la espera normal:
+```bash
+python3 analisis/martillo.py --variante propio --cuerpo C --manos M --plan analisis/resultados/plan_politica.json \
+    --salida-plan analisis/resultados/plan_martillo.json      # sin saltos; martillo_corregir.py no hace falta
+# en el PC2:
+~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_martillo.json \
+    --partitura Am_blancas_extendida_119bpm.json --martillo --dinamica --dinamica-exp 0.5 --lento 1 \
+    --max-error 0.35 --bajar 0.15 --subir 0.2 --pasar 0.6 --abajo 0 --subida rebote --descanso 0 --temp-max 90
+```
+`martillo.py` marca un choque con `tambor_grande` durante el `--pasar`: es la consigna atravesando el parche y
+entrando en el cilindro macizo del modelo (en el contacto, la mano queda a 10–13 mm del casco).
+
+| Cada mano en su tambor, en el robot | Golpes en el audio | Ritmo (dispersión) | Puntas más lejanas (grande / pequeño) | Error de seguimiento |
+|---|---|---|---|---|
+| 4 compases | 33 / 33 | 10,1 ms (derecha −8, izquierda +8) | 52 / 53 mm | 7,8° |
+| 16 compases, desfase corregido con el audio | 129 / 129 | 5,1 ms | 51 / 59 mm | 7,7° |
+| La canción entera (501 golpes) | 501 / 501 | 5,6 ms; deriva −13 ms en 126 s | 72 / 52 mm | 7,9° |
+
+(Bordes útiles: 99 mm en el grande, 82 en el pequeño.) El desfase de cada posición del compás sale del audio
+(`desfase_ms` del plan: lo que llega tarde, que se adelanta), centrado en cero. El bongo no se movió respecto al robot
+(±2 mm, 0,1°); los brazos llegaron a 75 °C. El micrófono duda en algunos golpes fuertes de la izquierda (confianza
+0,50–0,55), que el registro confirma en el pequeño.
+
+**`--compensar-giro` no conviene en el robot:** en la canción, la IMU marcó que la pelvis giraba en línea recta hasta
++2,9° (~1,4°/min, la deriva del giróscopo), la cintura giró −2,3° para compensarlo y las dos manos se fueron 15 mm hacia
+la derecha del robot; el bongo, medido con la cámara antes y después, seguía igual respecto al robot (no había giro
+real).
+
 ## 5d. El micrófono del bongo
 
 Un micrófono inalámbrico Hippo en el bongo, con su receptor USB-C conectado al PC2 del .152. Sirve para saber
