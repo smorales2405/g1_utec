@@ -84,8 +84,13 @@ def main():
                     "ahora (el brazo cambia lo minimo)")
     ap.add_argument("--apuntar", nargs="+", default=[], metavar="CLAVE=R,T", help="otro punto (mm) para esas posturas "
                     "(p. ej. izq_pequeno=50,-30) al rehacerlas")
+    ap.add_argument("--salto-max", type=float, default=None, help="grados: una postura corregida que cambia mas "
+                    "que esto (por defecto 15) salta a otra postura del brazo y no vale (con la mano girada, 2026-12-10, la izquierda "
+                    "cambiaba 15-17 grados para 8-12 mm)")
     ap.add_argument("--salida", required=True)
     a = ap.parse_args()
+    if a.salto_max is not None:
+        globals()["SALTO_MAX"] = a.salto_max
     plan = json.load(open(a.plan))
     mt = plan["martillo"]
     paso, n_compas = mt.get("paso_s", 60.0 / 119 / 2), mt.get("compas", 8)
