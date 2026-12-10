@@ -242,20 +242,33 @@ class Urgente(Exception):
 
 
 class Estado:
+    """El ultimo rt/lowstate. recibir() corre en el hilo de DDS a 500 Hz y solo guarda el mensaje: convertirlo ahi (58
+    lecturas de campos en Python por mensaje) atrasaba ese hilo y, con el, todo lo que se recibe (2026-12-10: rt/lowcmd
+    llegaba ~200 ms tarde). Se convierte al pedirlo (ultimo(), a la frecuencia del programa)."""
+
     def __init__(self):
         self.cerrojo = threading.Lock()
+        self.msg = self._convertido = None
         self.q = self.tau = None
         self.t, self.n, self.mode_machine = 0.0, 0, None
 
     def recibir(self, msg):
-        q = np.array([msg.motor_state[i].q for i in range(g1.N_MOTORES)])
-        tau = np.array([msg.motor_state[i].tau_est for i in range(g1.N_MOTORES)])
         with self.cerrojo:
-            self.q, self.tau, self.t, self.mode_machine = q, tau, time.monotonic(), msg.mode_machine
+            self.msg, self.t = msg, time.monotonic()
             self.n += 1
+
+    def _convertir(self):
+        """Con el cerrojo tomado."""
+        m = self.msg
+        if m is not None and m is not self._convertido:
+            self.q = np.array([m.motor_state[i].q for i in range(g1.N_MOTORES)])
+            self.tau = np.array([m.motor_state[i].tau_est for i in range(g1.N_MOTORES)])
+            self.mode_machine = m.mode_machine
+            self._convertido = m
 
     def ultimo(self):
         with self.cerrojo:
+            self._convertir()
             return self.q, self.tau, self.t, self.n
 
 

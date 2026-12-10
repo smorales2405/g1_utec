@@ -57,18 +57,24 @@ RANGO_KP, RANGO_KD = (0.25, 3.0), (0.2, 4.0)        # lo que acepta deploy.py (v
 
 
 class EstadoPolitica(TB.Estado):
-    def __init__(self):
-        super().__init__()
-        self.rpy = None
-        self.temp = None
+    """Ademas la orientacion de la pelvis (IMU) y la temperatura de los motores, del ultimo mensaje, al pedirlas."""
 
-    def recibir(self, msg):
-        super().recibir(msg)
-        self.temp = np.array([np.max(msg.motor_state[i].temperature) for i in range(g1.N_MOTORES)])
-        w, x, y, z = msg.imu_state.quaternion            # el simulador no llena imu_state.rpy
-        self.rpy = np.array([np.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
-                             np.arcsin(np.clip(2 * (w * y - z * x), -1.0, 1.0)),
-                             np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))])
+    @property
+    def rpy(self):
+        with self.cerrojo:
+            m = self.msg
+        if m is None:
+            return None
+        w, x, y, z = m.imu_state.quaternion              # el simulador no llena imu_state.rpy
+        return np.array([np.arctan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)),
+                         np.arcsin(np.clip(2 * (w * y - z * x), -1.0, 1.0)),
+                         np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))])
+
+    @property
+    def temp(self):
+        with self.cerrojo:
+            m = self.msg
+        return None if m is None else np.array([np.max(m.motor_state[i].temperature) for i in range(g1.N_MOTORES)])
 
 
 class BongoPolitica(TB.Bongo):
@@ -208,16 +214,18 @@ class BongoPolitica(TB.Bongo):
                 self._fuera = None
         elif self.urgente:
             raise TB.Urgente()
-        if self.estado.temp is not None:
-            tb = self.estado.temp[15:29]                # los brazos
+        temp = self.estado.temp
+        if temp is not None:
+            tb = temp[15:29]                            # los brazos
             self.temp_max = tb if self.temp_max is None else np.maximum(self.temp_max, tb)
             if tb.max() > self.a.temp_max and not self.volviendo:
                 raise TB.Vuelta(f"{g1.MOTORES[15 + int(tb.argmax())]} a {tb.max():.0f} C")
         q = self.q_des.copy()
-        if self.golpeando and self.giro_ref is None and self.estado.rpy is not None:   # el primer golpe del ritmo
-            self.giro_ref = self.estado.rpy[2]
+        rpy = self.estado.rpy
+        if self.golpeando and self.giro_ref is None and rpy is not None:   # el primer golpe del ritmo
+            self.giro_ref = rpy[2]
         if self.giro_ref is not None:                   # compensar el giro de la pelvis con la cintura
-            self.giro = float(np.angle(np.exp(1j * (self.estado.rpy[2] - self.giro_ref))))
+            self.giro = float(np.angle(np.exp(1j * (rpy[2] - self.giro_ref))))
             self.giro_max = max(self.giro_max, abs(self.giro))
             if abs(self.giro) > GIRO_VUELTA and not self.volviendo:
                 raise TB.Vuelta(f"la pelvis giro {np.degrees(self.giro):+.0f} grados")
