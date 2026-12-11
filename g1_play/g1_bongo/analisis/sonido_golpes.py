@@ -10,21 +10,32 @@ con el detectado mas cercano, despues de ajustar el desfase global. Da los golpe
 puntualidad, el desfase de cada mano y la deriva. Los resumenes van por mano y velocity; con --compas N, por posicion en
 el compas (el martillo de la extendida: --compas 8).
 
+Con --espectro, el espectro medio de cada grupo de golpes (por mano y tipo y, con --compas, por posicion; sin partitura,
+de todos): los 3 picos mas altos de 120 a 1500 Hz y el centroide. Sirve para ver si el bongo esta afinado como otro dia:
+el 2026-12-11 los dos tambores sonaban un 5-8 % mas graves que el 2026-12-10 (el grande, abiertos a 516 y 270 Hz ->
+475 y 255) y los abiertos del grande no destacaban, con el robot golpeando igual (README §5e).
+
     python3 analisis/sonido_golpes.py analisis/capturas/audio/<fecha>_<nombre>_g60.wav
     python3 analisis/sonido_golpes.py <wav> --partitura Am_blancas_simple_119bpm.json [--hasta 9.6]
     python3 analisis/sonido_golpes.py <wav> --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --compas 8
+    python3 analisis/sonido_golpes.py <wav> --partitura Am_blancas_extendida_119bpm.json --compas 8 --espectro
+    python3 analisis/sonido_golpes.py <golpes a mano en el borde del grande>.wav --espectro     (al afinar)
 """
 import argparse, csv, json, sys
 import numpy as np
 from scipy.io import wavfile
 
 
-def golpes_wav(ruta, umbral=-53.0, separacion=0.15):
-    """(fs, [(t, pico_dbfs, rms_db, caida_20db_ms)]) de cada golpe detectado."""
+def leer_wav(ruta):
+    """(fs, muestras en [-1, 1], un canal)."""
     fs, x = wavfile.read(ruta)
     x = x.astype(float) / 32768
-    if x.ndim > 1:
-        x = x.mean(1)
+    return fs, (x.mean(1) if x.ndim > 1 else x)
+
+
+def golpes_wav(ruta, umbral=-53.0, separacion=0.15):
+    """(fs, [(t, pico_dbfs, rms_db, caida_20db_ms)]) de cada golpe detectado."""
+    fs, x = leer_wav(ruta)
     w = int(0.002 * fs)
     db = 20 * np.log10(np.sqrt(np.convolve(x ** 2, np.ones(w) / w, "same")) + 1e-9)
     pico = 20 * np.log10(np.abs(x) + 1e-9)
@@ -63,6 +74,39 @@ def emparejar(td, ts, tolerancia):
     return idx, off
 
 
+def espectro(x, fs, tiempos, ventana=0.08, antes=0.003, nfft=8192):
+    """(frecuencias, espectro de magnitud medio) de los golpes en tiempos (s): ventana de Hann desde antes s antes del
+    maximo de la envolvente."""
+    n = int(ventana * fs)
+    h = np.hanning(n)
+    sp = []
+    for t in tiempos:
+        j = int(t * fs) - int(antes * fs)
+        if j >= 0 and j + n <= len(x):
+            sp.append(np.abs(np.fft.rfft(x[j:j + n] * h, nfft)))
+    return np.fft.rfftfreq(nfft, 1 / fs), (np.mean(sp, 0) if sp else None)
+
+
+def picos(fr, sp, banda=(120.0, 1500.0), n=3, separacion=40.0):
+    """Los n picos mas altos del espectro en la banda (Hz, separados al menos separacion) y el centroide."""
+    b = (fr > banda[0]) & (fr < banda[1])
+    res = []
+    for f0 in fr[b][np.argsort(sp[b])[::-1]]:
+        if all(abs(f0 - p) > separacion for p in res):
+            res.append(float(f0))
+        if len(res) == n:
+            break
+    return res, float((sp[b] * fr[b]).sum() / sp[b].sum())
+
+
+def imprimir_espectro(etiqueta, x, fs, tiempos, ventana):
+    fr, sp = espectro(x, fs, tiempos, ventana)
+    if sp is None:
+        return
+    p, c = picos(fr, sp)
+    print(f"  {etiqueta}: n {len(tiempos):3d}, picos {', '.join(f'{v:.0f}' for v in p)} Hz; centroide {c:.0f} Hz")
+
+
 def resumen(etiqueta, sel, pico, caida):
     if not sel.any():
         return
@@ -86,6 +130,9 @@ def main():
     ap.add_argument("--tolerancia", type=float, default=0.08, help="s para emparejar (por defecto 0.08)")
     ap.add_argument("--detalle", action="store_true", help="una linea por golpe tambien con --partitura")
     ap.add_argument("--csv", help="escribe una fila por golpe")
+    ap.add_argument("--espectro", action="store_true", help="el espectro medio de cada grupo de golpes (picos y "
+                    "centroide, de 120 a 1500 Hz)")
+    ap.add_argument("--espectro-ms", type=float, default=80.0, help="ms de cada golpe para el espectro (por defecto 80)")
     a = ap.parse_args()
 
     fs, g = golpes_wav(a.wav, a.umbral, a.separacion)
@@ -99,6 +146,10 @@ def main():
                 w = csv.writer(f)
                 w.writerow(["t_s", "pico_dbfs", "rms_db", "caida_20db_ms"])
                 w.writerows(g)
+        if a.espectro and len(g):
+            fs, x = leer_wav(a.wav)
+            print(f"espectro ({a.espectro_ms:.0f} ms desde cada golpe):")
+            imprimir_espectro("todos los golpes", x, fs, td, a.espectro_ms / 1000)
         return
 
     datos = json.load(open(a.partitura))
@@ -152,6 +203,20 @@ def main():
             for ti in sorted(set(tipo[mano == m])):
                 resumen(f"{'derecha' if m == 'RIGHT' else 'izquierda':9s} {ti:8s}", (mano == m) & (tipo == ti) & ok,
                         pico, caida)
+    if a.espectro:
+        fs, x = leer_wav(a.wav)
+        print(f"espectro ({a.espectro_ms:.0f} ms desde cada golpe):")
+        if a.compas:
+            for k in range(1, a.compas + 1):
+                s = (pos == k) & ok
+                if s.any():
+                    imprimir_espectro(f"pos {k}", x, fs, tr[s], a.espectro_ms / 1000)
+        for m in manos:
+            for ti in sorted(set(tipo[mano == m])):
+                s = (mano == m) & (tipo == ti) & ok
+                if s.any():
+                    imprimir_espectro(f"{'derecha' if m == 'RIGHT' else 'izquierda':9s} {ti:8s}", x, fs, tr[s],
+                                      a.espectro_ms / 1000)
     if a.detalle:
         for k in range(len(ts)):
             print(f"  {k + 1:4d} {ts[k]:8.3f} s {mano[k]:5s} v {vel[k]:.2f} {tipo[k]:8s} " + (

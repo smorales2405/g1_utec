@@ -1304,7 +1304,9 @@ python3 analisis/sonido_golpes.py analisis/capturas/audio/<fecha>_<nombre>_g60.w
 python3 analisis/puntas_golpes.py robot/logs/tocar_bongo_politica_ritmo_<fecha>.csv \
     --cuerpo $R/cuerpo_robot_simple_20261211.json --medido $R/bongo_medido_20261211.json \
     --manos $R/correccion_manos_politica_ultima.json --manos-borde $R/correccion_manos_politica_borde.json \
-    --plan $R/plan_extendida_20261211.json --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --juntas
+    --plan $R/plan_extendida_20261211.json --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --juntas --angulo
+# si el bongo esta afinado como otro dia: el espectro de cada grupo de golpes (picos y centroide)
+python3 analisis/sonido_golpes.py <wav> --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --compas 8 --espectro
 ```
 `sonido_golpes.py`, con la canción entera del 2026-12-10, da lo de arriba (abiertos del grande −33,7 dBFS y 43 ms;
 suaves −39,8 y 21; abierto del pequeño −34,8 y 34; suaves −38,5 y 26; 501/501). Su umbral (−53 dB de la envolvente)
@@ -1363,9 +1365,9 @@ menos la del modelo, igual que el día anterior (1–2 mm). Resultados: `analisi
   flojos** (−40,8 dBFS, como sus suaves). No es la distancia al aro.
 
 El robot golpea igual que el día anterior: además de dónde caen las puntas, el ángulo con que llega la mano (de la muñeca
-a las puntas, 19–20° respecto al parche; la muñeca a 43–48 mm sobre él), la dirección de los dedos, el seguimiento y el
-par de las juntas, iguales. **Lo que cambió son los tambores:** el espectro de los golpes (la media de cada clase, 80 ms
-desde el golpe) está un 5–8 % más grave en los dos:
+a las puntas, 19–20° respecto al parche; la muñeca a 43–48 mm sobre él; `puntas_golpes.py --angulo`), la dirección de
+los dedos, el seguimiento y el par de las juntas, iguales. **Lo que cambió son los tambores:** el espectro de los golpes
+(la media de cada clase, 80 ms desde el golpe; `sonido_golpes.py --espectro`) está un 5–8 % más grave en los dos:
 
 | Picos del espectro (Hz) | 2026-12-10 | 2026-12-11 (las tres tandas) |
 |---|---|---|
@@ -1376,7 +1378,8 @@ desde el golpe) está un 5–8 % más grave en los dos:
 
 Los parches están algo más flojos (nadie los tocó: los parches de piel cambian con la humedad y la temperatura). En el
 grande, el abierto del borde perdió el modo de 516 Hz que lo hacía sonar fuerte. **Para que suene como el 2026-12-10,
-afinar los tambores a esos picos** (el grande, ~516 y 270 Hz; el pequeño, ~656 y 311), midiéndolos con el micrófono.
+afinar los tambores a esos picos** (el grande, ~516 y 270 Hz; el pequeño, ~656 y 311), midiéndolos con el micrófono
+(golpes a mano en el borde de cada tambor, `grabar_micro.sh 10 <nombre>` y `sonido_golpes.py <wav> --espectro`).
 De momento el bongo se queda así: las dos versiones tocan enteras, pero en la extendida los abiertos del grande no
 destacan y en la simple el grande suena más bajo que el pequeño.
 
@@ -1418,8 +1421,10 @@ g1_bongo/
 │   │                           ahora en el marco del medido antes
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
-│   ├── sonido_golpes.py        §5e: cuánto suena y resuena cada golpe; con la partitura, si sonó y cuándo
-│   ├── puntas_golpes.py        §5e: dónde caen las puntas y cómo llega la mano en cada golpe, por clase de golpe
+│   ├── sonido_golpes.py        §5e: cuánto suena y resuena cada golpe; con la partitura, si sonó y cuándo;
+│   │                           --espectro: los picos de cada grupo de golpes (si el bongo está afinado igual)
+│   ├── puntas_golpes.py        §5e: dónde caen las puntas y cómo llega la mano en cada golpe, por clase de golpe;
+│   │                           --juntas (cada junta en la bajada), --angulo (cómo llega la mano al parche)
 │   ├── golpes_sim.py           dónde tocan las puntas y cuándo, del registro de sim/sim_politica.py
 │   ├── martillo.py             el martillo (partitura extendida): alcance, espacio entre manos, plan; variantes
 │   │                           adaptado, b y propio (cada mano en su tambor: --punto centro, borde o mixto)

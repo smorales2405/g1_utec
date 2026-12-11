@@ -13,7 +13,12 @@ las manos, en el instante en que el centro de las 4 puntas (indice a meñique) c
 Por clase de golpe: en el martillo (fases <mano>_<tambor>_baja), cada posicion del compas, con --partitura; sin martillo
 (fases <mano>_<punto>_baja), cada mano y punto (centro / borde). Ademas, el centro de las puntas de cada mano por cuartos
 del registro (si se va moviendo a lo largo de la cancion). Con --juntas, cuanto se mueve y a que velocidad cada junta
-del brazo en la bajada.
+del brazo en la bajada. Con --angulo, como llega la mano al cruzar: el angulo de la linea del origen de la mano (la
+muñeca) al centro de las puntas respecto al parche (0: plana; 90: de punta), a que altura queda la muñeca sobre el
+parche, hacia donde apuntan los dedos en el parche (grados desde r: 180, hacia el centro del parche; lo que pide
+plan_bongo.py --dedos-borde) y cuanto se escalonan las 4 puntas en altura. El 2026-12-10 y el 2026-12-11 los abiertos
+del grande llegaron igual (19-20 grados, la muñeca a 43-48 mm, los dedos a -173) y sonaron 7-9 dB distinto: era el
+bongo desafinado (sonido_golpes.py --espectro, README §5e).
 
 Las manos: --manos es la correccion de la espera sobre el centro; --manos-borde, la de las alzadas del borde (los golpes
 en el borde la usan; por defecto, la misma). El bongo, --medido (el del plan con que se toco).
@@ -26,7 +31,7 @@ en el borde la usan; por defecto, la misma). El bongo, --medido (el del plan con
         --manos analisis/resultados/correccion_manos_politica_ultima.json \\
         --manos-borde analisis/resultados/correccion_manos_politica_borde.json \\
         --plan analisis/resultados/plan_extendida_20261211.json \\
-        --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --juntas               # el martillo, por posicion
+        --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --juntas --angulo      # el martillo, por posicion
 """
 import argparse, collections, csv, json, os, sys
 import numpy as np
@@ -55,6 +60,8 @@ def main():
     ap.add_argument("--desde", type=float, default=0.0)
     ap.add_argument("--hasta", type=float, default=None)
     ap.add_argument("--juntas", action="store_true", help="el movimiento de las juntas del brazo en cada bajada")
+    ap.add_argument("--angulo", action="store_true", help="como llega la mano: angulo muñeca-puntas respecto al parche, "
+                    "altura de la muñeca, direccion de los dedos, escalon entre las puntas")
     ap.add_argument("--csv", help="una fila por golpe")
     a = ap.parse_args()
 
@@ -101,16 +108,23 @@ def main():
         mujoco.mj_kinematics(m, d)
 
     def puntas(lado, tb, c):
-        """(centro r, centro t, altura minima sobre el plano, radio de la mas lejana) en mm."""
+        """(centro r, centro t, altura minima sobre el plano, radio de la mas lejana) en mm, y (angulo muñeca-puntas
+        respecto al parche, grados; altura de la muñeca, mm; direccion de los dedos desde r, grados; escalon entre las
+        puntas, mm)."""
         h = C.mano(lado, tb)
         sid = m.site(f"centro_parche_{tb}").id
         n = d.site_xmat[sid].reshape(3, 3)[:, 2]
         er = np.array([-1.0, 0, 0]) - (np.array([-1.0, 0, 0]) @ n) * n
         er /= np.linalg.norm(er)
         et = np.cross(n, er)
-        P = d.xpos[h["cuerpo"]] + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T + c - d.site_xpos[sid]
-        return np.array([(P @ er).mean(), (P @ et).mean(), ((P @ n) - h["radios"]).min(),
-                         np.hypot(P @ er, P @ et).max()]) * 1000
+        muneca = d.xpos[h["cuerpo"]] + c - d.site_xpos[sid]
+        P = muneca + h["centros"] @ d.xmat[h["cuerpo"]].reshape(3, 3).T
+        alt = (P @ n) - h["radios"]
+        f = P.mean(0) - muneca
+        fp = f - (f @ n) * n
+        return np.array([(P @ er).mean() * 1000, (P @ et).mean() * 1000, alt.min() * 1000,
+                         np.hypot(P @ er, P @ et).max() * 1000, np.degrees(np.arcsin(-(f @ n) / np.linalg.norm(f))),
+                         muneca @ n * 1000, np.degrees(np.arctan2(fp @ et, fp @ er)), (alt.max() - alt.min()) * 1000])
 
     cols = {lado: [k for k, n in enumerate(PB.JUNTAS) if n.startswith("right" if lado == "der" else "left")]
             for lado in ("der", "izq")}
@@ -147,7 +161,8 @@ def main():
                     velocity=float(nota.get("velocity", 1.0)) if nota else None,
                     tipo=str(nota.get("stroke", "")).upper() if nota else None,
                     r=P[j, 0], t=P[j, 1], lejana=P[j, 3], aro_centro=radio[tb] - P[j, 0], aro_lejana=radio[tb] - P[j, 3],
-                    hacia=-v[2], lado_ms=float(np.hypot(v[0], v[1])), bajo=P[:, 2].min(), bajada_s=t[fin - 1] - t[i0])
+                    hacia=-v[2], lado_ms=float(np.hypot(v[0], v[1])), bajo=P[:, 2].min(), bajada_s=t[fin - 1] - t[i0],
+                    angulo=P[j, 4], muneca=P[j, 5], dedos=P[j, 6], escalon=P[j, 7])
         if a.juntas:
             i2 = min(fin + 5, len(t) - 1)
             seg = qm[i0:i2][:, cols[lado]]
@@ -170,6 +185,11 @@ def main():
               f"{g('r').mean():+4.0f} t {g('t').mean():+3.0f} mm ({g('aro_centro').mean():.0f} del aro), la lejana a "
               f"{g('aro_lejana').min():.0f} del aro; hacia el parche {g('hacia').mean():.2f} m/s (min "
               f"{g('hacia').min():.2f}), de lado {g('lado_ms').mean():.2f}; lo mas bajo {g('bajo').mean():+.1f} mm")
+        if a.angulo:
+            print(f"  {'':10s} la mano llega a {g('angulo').mean():.1f} grados (muñeca-puntas respecto al parche; de "
+                  f"{g('angulo').min():.1f} a {g('angulo').max():.1f}), la muñeca a {g('muneca').mean():.0f} mm sobre el "
+                  f"parche, los dedos hacia {g('dedos').mean():+.0f} grados, las puntas escalonadas "
+                  f"{g('escalon').mean():.1f} mm")
         if a.juntas:
             exc = np.mean([f["juntas"][0] for f in F], 0)
             vm = np.mean([f["juntas"][1] for f in F], 0)
