@@ -1265,11 +1265,13 @@ anterior 4,8°: no se puede comparar entre sesiones. Con `--sin-suelo` (la cáma
 piernas) sobre las capturas de los dos días, la diferencia es lo que se movió el bongo respecto al robot: la misma
 inclinación (−0,3°), 7 mm más cerca, los parches 16–18 mm a la derecha del robot y girado 2,2° (el pequeño 10 mm más
 cerca, el grande 1,5 mm). El bongo de hoy, `bongo_medido_20261211.json` = el documentado (`13e03b2dc220`) más esa
-diferencia: 0,453 m, 15,7°, lateral −3,0 cm, giro −0,8°. Así sirven el cuerpo y las manos medidos el día anterior con
-su ajuste del suelo.
+diferencia: 0,453 m, 15,7°, lateral −3,0 cm, giro −0,8° (y sus parches, movidos lo mismo). Así sirven el cuerpo y las
+manos medidos el día anterior con su ajuste del suelo. `analisis/bongo_movido.py` lo hace (mide cada captura con
+`--sin-suelo` y deja `bongo_medido.json` como estaba):
 ```bash
-python3 analisis/medir_bongo.py analisis/capturas/<captura de ayer>.npz --politica --sin-suelo   # y las de hoy
-# la colocacion de hoy = la de bongo_medido documentado + (sin suelo hoy - sin suelo ayer), campo a campo
+python3 analisis/bongo_movido.py --antes analisis/capturas/bongo_20261210_183056_{1,2}.npz \
+    --ahora analisis/capturas/bongo_o_{2,3}.npz --medido analisis/resultados/bongo_medido.json \
+    --salida analisis/resultados/bongo_medido_20261211.json        # --medido: el documentado (13e03b2dc220)
 ```
 
 **Los planes rehechos** con los mismos comandos de arriba (`--medido` con el bongo de hoy; en los planes figura como
@@ -1279,7 +1281,7 @@ python3 analisis/medir_bongo.py analisis/capturas/<captura de ayer>.npz --politi
 |---|---|---|
 | `plan_extendida_20261211.json` | la extendida (en el PC2, `plan_extendida.json`) | `544b4bf1f963` |
 | `plan_simple_20261211.json` | la simple (en el PC2, `plan_simple.json`) | `b897b2c5560e` |
-| `bongo_medido_20261211.json` | el bongo de estos planes | `cb752f1e97db` |
+| `bongo_medido_20261211.json` | el bongo de estos planes | `7d9699fe6dfa` |
 | `cuerpo_robot_simple_20261211.json` | el cuerpo mientras golpea, de la intro de la simple | `614074783111` |
 
 Las mismas posturas que el día anterior, con 2–5° de diferencia en las juntas, y la misma configuración del brazo (del
@@ -1287,7 +1289,25 @@ centro al borde, 19° y 25°). En el PC2, los planes del día anterior quedan co
 `tocar_version.sh` reconoce los dos y avisa si el plan no es ninguno de ellos.
 
 **El cuerpo mientras golpea**, igual que el día anterior: la pelvis 5 mm más atrás, 4 mm a la izquierda y 0,3° más
-inclinada.
+inclinada (`cuerpo_politica.py <registro de la intro> --fase golpes --comparar cuerpo_robot_borde_golpes.json`).
+
+**Cómo se analizó** (los números de abajo):
+```bash
+R=analisis/resultados
+# el sonido: cada golpe de la partitura con el detectado, su pico y lo que resuena (por mano y velocity; --compas 8:
+# por posición del compás)
+python3 analisis/sonido_golpes.py analisis/capturas/audio/<fecha>_<nombre>_g60.wav \
+    --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --compas 8
+# dónde caen las puntas y cómo llega la mano (la simple: todo en el borde; el martillo: por posición, con las manos del
+# centro y las del borde)
+python3 analisis/puntas_golpes.py robot/logs/tocar_bongo_politica_ritmo_<fecha>.csv \
+    --cuerpo $R/cuerpo_robot_simple_20261211.json --medido $R/bongo_medido_20261211.json \
+    --manos $R/correccion_manos_politica_ultima.json --manos-borde $R/correccion_manos_politica_borde.json \
+    --plan $R/plan_extendida_20261211.json --partitura Am_blancas_extendida_119bpm.json --hasta 8.1 --juntas
+```
+`sonido_golpes.py`, con la canción entera del 2026-12-10, da lo de arriba (abiertos del grande −33,7 dBFS y 43 ms;
+suaves −39,8 y 21; abierto del pequeño −34,8 y 34; suaves −38,5 y 26; 501/501). Su umbral (−53 dB de la envolvente)
+deja fuera el ruido de los brazos (hasta −55): con −50 se perdían 4 suaves de esa canción.
 
 **La simple, en el robot:**
 - La intro (20 golpes): suenan todos, dispersión de 8 ms.
@@ -1349,9 +1369,15 @@ g1_bongo/
 │   ├── correccion_manos.py     §5b: media de "mano real - planeada" -> resultados/correccion_manos.json
 │   ├── analizar_golpes.py      §5b: dónde y a qué velocidad llega cada golpe, desde el registro del robot
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
-│   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
+│   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera; --fase golpes: mientras
+│   │                           golpea) -> cuerpo.json; --comparar: con otro cuerpo.json
+│   ├── bongo_movido.py         §5e: cuánto se movió el bongo entre sesiones (sin el ajuste del suelo) y el bongo de
+│   │                           ahora en el marco del medido antes
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
+│   ├── sonido_golpes.py        §5e: cuánto suena y resuena cada golpe; con la partitura, si sonó y cuándo
+│   ├── puntas_golpes.py        §5e: dónde caen las puntas y cómo llega la mano en cada golpe, por clase de golpe
+│   ├── golpes_sim.py           dónde tocan las puntas y cuándo, del registro de sim/sim_politica.py
 │   ├── martillo.py             el martillo (partitura extendida): alcance, espacio entre manos, plan; variantes
 │   │                           adaptado, b y propio (cada mano en su tambor: --punto centro, borde o mixto)
 │   ├── martillo_corregir.py    el martillo: postura y desfase por golpe del compás, alzadas separadas
