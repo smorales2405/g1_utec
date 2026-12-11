@@ -11,7 +11,8 @@
 #
 # Los planes (plan_extendida.json y plan_simple.json) se copian desde la laptop (analisis/resultados/, README §5e):
 # los del 2026-12-10 (plan_martillo_mixto.json y plan_simple_borde.json) o los del 2026-12-11, rehechos para el bongo
-# movido (plan_extendida_20261211.json y plan_simple_20261211.json). Si el md5 no es de ninguno de ellos, avisa.
+# movido (plan_extendida_20261211.json y plan_simple_20261211.json), o los que rehace e instala ./version.sh preparar
+# desde la laptop (los apunta en planes_conocidos.txt, aqui). Si el md5 no es de ninguno de ellos, avisa.
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=${PY:-$HOME/utec/teleoperacion/env_tv/bin/python}
@@ -43,6 +44,10 @@ de="sin documentar"
 for m in "${MD5S[@]}"; do
     [ "${m%% *}" = "$md5" ] && de="el del ${m#* }"
 done
+if [ "$de" = "sin documentar" ] && [ -f planes_conocidos.txt ]; then
+    linea=$(grep -m1 "^$md5 $version " planes_conocidos.txt || true)     # "<md5> <version> <de donde sale>"
+    [ -n "$linea" ] && de=${linea#* * }
+fi
 if [ "$de" = "sin documentar" ]; then
     echo "AVISO: $PLAN tiene md5 $md5, que no es de ningun plan documentado (${MD5S[*]}): un plan rehecho?" >&2
 fi

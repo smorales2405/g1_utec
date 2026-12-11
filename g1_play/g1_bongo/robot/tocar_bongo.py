@@ -110,6 +110,7 @@ CAMBIO_MAX = 0.35                        # s: y no tarda mas (mas lenta, sale de
 RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera antes del primer golpe del ritmo: el brazo
                                          # (0.11 s de retraso) y el cuerpo (con la politica, la pelvis se va atras) se
                                          # asientan; sin esto, en la simulacion el primer golpe no llego al parche
+ESPERAR_INICIO_MAX = 120.0               # s: con --esperar-inicio, quietas en las alzadas como mucho esto; despues, vuelta
 
 
 def secuencia_ritmo(a):
@@ -595,6 +596,20 @@ class Bongo:
             self.fase = "alzadas"
             self.quieto(self.a.solo_alzadas)
             return
+        archivo = getattr(self.a, "esperar_inicio", None)
+        if archivo:                                    # quietas en las alzadas hasta que alguien diga que empiece
+            if os.path.exists(archivo):                # (version.sh crea el archivo al pulsar Enter en la laptop)
+                os.remove(archivo)
+            maximo = getattr(self.a, "esperar_max", ESPERAR_INICIO_MAX)
+            aviso(f"LISTO PARA GOLPEAR: las manos en las alzadas; los golpes empiezan cuando exista {archivo} (como "
+                  f"mucho {maximo:g} s; si no, vuelta)")
+            t0 = time.monotonic()
+            while not os.path.exists(archivo):
+                if time.monotonic() - t0 > maximo:
+                    raise Vuelta(f"{maximo:g} s sin la señal para empezar")
+                self.quieto(0.1)
+            os.remove(archivo)
+            aviso(f"EMPIEZA, tras {time.monotonic() - t0:.1f} s en las alzadas")
         inicios = [int(round(t * hz)) for t in t_inicio]
         donde = ("el martillo" if martillo is not None else
                  "los centros" if punto == "centro" else "el borde de abajo")

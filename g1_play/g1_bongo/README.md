@@ -1170,6 +1170,8 @@ cd ~/utec/bongo
 ./tocar_version.sh simple                  # la canción entera (--hasta 9.6: la intro de 20 golpes)
 ./tocar_version.sh simple --comprobar      # solo las comprobaciones
 ```
+Desde la laptop, `./version.sh preparar` lo deja todo listo después de reiniciar el robot, y `./version.sh tocar
+simple` toca grabando el micrófono (al final de §5e).
 
 **El robot y la política.** El .152 con las manos de goma y el paquete de piernas
 `~/utec/g1_split_bongo152_20261204_legsimp10000` en el PC2. El usuario lo lanza con `./lanzar.sh brazos`
@@ -1383,12 +1385,78 @@ afinar los tambores a esos picos** (el grande, ~516 y 270 Hz; el pequeño, ~656 
 De momento el bongo se queda así: las dos versiones tocan enteras, pero en la extendida los abiertos del grande no
 destacan y en la simple el grande suena más bajo que el pequeño.
 
+### Preparar y tocar desde la laptop: `version.sh`
+
+Después de reiniciar el robot o de mover el bongo, con la política de pie (`./lanzar.sh brazos` y el mando):
+```bash
+./version.sh preparar                # NO mueve el robot; 1-2 min
+./version.sh tocar simple            # o extendida; --hasta 9.6: la intro de la simple; --hasta 8.1: 4 compases
+./version.sh todo simple             # las dos cosas seguidas
+```
+**`preparar`** hace lo de «Después de reiniciar el robot» de arriba:
+1. Copia al PC2 el programa, las dos partituras y `tocar_version.sh`, solo los que cambiaron, y hace sus comprobaciones.
+   Las comprobaciones no publican nada: miran que la política esté de pie y los brazos en su reposo.
+2. Toma dos capturas de la cámara (solo lectura). Mide cuánto se movió el bongo respecto a las capturas del
+   2026-12-10, sin el ajuste del suelo (`bongo_movido.py`), y se lo suma al bongo documentado
+   (`bongo_medido_20261210.json`, `13e03b2dc220`).
+3. Si el bongo se movió más de 5 mm o 1° respecto al de los planes del PC2, rehace los dos planes con los comandos de
+   arriba, con el mismo cuerpo, las mismas manos y los mismos desfases (con `--rehacer`, aunque no se haya movido):
+   - Antes comprueba el md5 de esos archivos, porque `tocar_cancion.sh` reescribe la corrección de las manos.
+   - No instala los planes si el martillo choca, si un brazo pasa del centro al borde con 50° o más (§5c), o si
+     las posturas cambian más de 30° respecto al plan anterior.
+   - Los planes nuevos se guardan en `analisis/resultados/`, como `plan_simple_<sesión>.json`,
+     `plan_extendida_<sesión>.json` y `bongo_medido_<sesión>.json`.
+   - En el PC2 se instalan con una copia fechada y se apuntan en `planes_conocidos.txt`. Así `tocar_version.sh` los
+     reconoce y muestra «preparado el …».
+4. Repite las comprobaciones de las dos versiones con los planes que quedan.
+
+**`tocar`** pide dos [Enter]:
+1. Copia el programa al PC2 si cambió y comprueba que el receptor del micrófono está conectado.
+2. **Primer [Enter]:** lanza `./tocar_version.sh <versión>` en el PC2 y muestra su salida. Las manos van a las alzadas
+   del primer golpe y se quedan quietas ahí (`tocar_bongo_politica.py --esperar-inicio`).
+3. **Segundo [Enter],** cuando el robot avisa «LISTO PARA GOLPEAR»: empieza a grabar el micrófono y, ya grabando, crea
+   en el PC2 el archivo que da la salida (`/tmp/tocar_bongo_empezar`). Los golpes empiezan.
+   - Los [Enter] pulsados antes de ese aviso no cuentan.
+   - Sin el segundo [Enter] en 110 s, o con Ctrl-C, el robot vuelve sin golpear. El programa del PC2 vuelve solo a los
+     120 s (`--esperar-max`) aunque se corte la conexión con la laptop.
+4. Trae el registro del robot a `robot/logs/` y cuenta con `sonido_golpes.py` los golpes de la partitura que sonaron.
+
+Con Ctrl-C en cualquier momento, los brazos vuelven por su camino. Opciones:
+- `--sin-esperar`: el comportamiento anterior, que golpea en cuanto llega y graba desde el principio;
+- `--sin-grabar`: no graba el micrófono;
+- lo que no es `--desde`, `--hasta`, `--sin-grabar` ni `--sin-esperar` pasa a `tocar_version.sh`.
+
+Desde el PC2, `./tocar_version.sh simple` toca sin esperar y sin grabar. Probado en el simulador de la política con los
+planes del 2026-12-11 15:37 y la intro de la simple:
+- con la señal a los 13 s, empezó al crearse el archivo: 20/20 contactos, 10 por mano;
+- sin la señal (`--esperar-max 6`), volvió a los 6 s sin golpear.
+
+`preparar` no vuelve a medir el cuerpo ni las manos, porque para eso hay que mover los brazos. Tras el reinicio del
+2026-12-11 seguían valiendo: la cámara y el modelo coincidían en 3 mm. Si los golpes no caen donde deben, se repite la
+espera en las alzadas del borde con dos capturas (más arriba).
+
+**Comprobado sin el robot:** con las capturas de hoy, `./version.sh planes analisis/capturas/bongo_o_{2,3}.npz
+--salida DIR` rehace en 50 s el bongo de hoy y los dos planes. Salen iguales a los que tocaron hoy (`544b4bf1f963` y
+`b897b2c5560e`), salvo la fecha y el nombre del archivo del bongo.
+
+**En el robot (2026-12-11, 15:37), `preparar`:** con la política recién relanzada y el robot y el bongo colocados en
+otro sitio del laboratorio, el bongo estaba 29 mm a un lado y girado 3,7° respecto al de los planes de la mañana.
+- Las dos capturas coincidían en 0,1 mm.
+- Rehízo los dos planes en 1 min 15 s: `plan_simple_20261211_153713.json` (`58bb84b25ccd`) y
+  `plan_extendida_20261211_153713.json` (`2444b4a7b517`).
+- Las posturas cambian como mucho 6–7° y la configuración del brazo es la misma: 22° y 25° del centro al borde.
+- Pasaron las comprobaciones de las dos versiones.
+
+`tocar` aún no se ha probado en el robot.
+
 ## 6. Qué hay aquí
 
 ```
 g1_bongo/
 ├── README.md
 ├── tocar_cancion.sh           §5c: desde la laptop, todo lo de una sesión hasta tocar la partitura
+├── version.sh                 §5e: desde la laptop, las dos versiones: preparar (tras reiniciar; no mueve el
+│                               robot), tocar, o todo
 ├── g1.py                       orden de los motores, índices de arm_sdk, ganancias, postura de Regular medida
 ├── modelo/
 │   ├── generar_modelo.py       URDF → g1_manos_goma.xml
@@ -1447,6 +1515,7 @@ g1_bongo/
     ├── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
     ├── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
     └── tocar_version.sh        §5e: en el PC2, toca la versión extendida o la simple con su plan y sus parámetros
+                                (reconoce los planes documentados y los que apunta version.sh en planes_conocidos.txt)
 ```
 
 ## 7. Pendiente

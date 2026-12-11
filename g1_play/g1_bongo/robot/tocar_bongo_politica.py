@@ -371,6 +371,10 @@ def main():
                     "este factor (2: a la mitad de tempo; los golpes son los mismos)")
     ap.add_argument("--solo-alzadas", type=float, default=0.0, help="ritmo: ir a las alzadas del primer golpe de cada "
                     "mano, quedarse tantos s sin golpear y volver")
+    ap.add_argument("--esperar-inicio", metavar="ARCHIVO", help="ritmo: en las alzadas, antes del primer golpe, quietas "
+                    "hasta que exista ARCHIVO (version.sh lo crea al pulsar Enter en la laptop); lo borra al empezar")
+    ap.add_argument("--esperar-max", type=float, default=TB.ESPERAR_INICIO_MAX, help="s: con --esperar-inicio, como "
+                    "mucho esto en las alzadas; si no aparece el archivo, vuelta sin golpear")
     ap.add_argument("--descanso", type=float, default=TB.RITMO_DESCANSO, help="ritmo: s minimos quieta en la alzada "
                     "entre dos golpes de la misma mano")
     ap.add_argument("--dinamica-exp", type=float, default=1.0, help="con --dinamica: la bajada es --bajar / "
@@ -422,6 +426,10 @@ def main():
         sys.exit(f"--adelanto de 0 a 0.3 s, --max-error de 0.05 a 0.4 rad y --pasar de 0 a {pasar_max}")
     if not RANGO_KP[0] <= a.kp <= RANGO_KP[1] or not RANGO_KD[0] <= a.kd <= RANGO_KD[1]:
         sys.exit(f"--kp de {RANGO_KP[0]} a {RANGO_KP[1]} y --kd de {RANGO_KD[0]} a {RANGO_KD[1]} (lo que acepta deploy.py)")
+    if a.esperar_inicio and a.etapa != "ritmo":
+        sys.exit("--esperar-inicio: solo en la etapa ritmo")
+    if not 5 <= a.esperar_max <= 300:
+        sys.exit("--esperar-max de 5 a 300 s")
     if a.etapa == "ritmo":
         TB.comprobar_ritmo(BongoPolitica.GOLPE, a)
     if a.etapa == "identificar" and a.kp != 1.0:
