@@ -11,7 +11,8 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 > versiones, cómo tocarlas (`robot/tocar_version.sh`) y cómo repetir la configuración, en **§5e**.
 > **2026-12-11:** tras reiniciar el robot y recolocar el bongo, los dos planes rehechos para el bongo movido; **la
 > simple, entera en el robot (251/251)**, y 4 compases de la extendida (33/33), pero los golpes de la mano derecha en
-> el borde del grande suenan ~7 dB más flojos que el día anterior (§5e, «Después de reiniciar el robot»).
+> el borde del grande suenan ~7 dB más flojos que el día anterior. El robot golpea igual (medido con la cámara y el
+> registro); los dos tambores suenan un 5–8 % más graves: hay que afinarlos (§5e, «Después de reiniciar el robot»).
 >
 > **Estado (2026-12-02):** el entorno funciona, **con el bongo del laboratorio en su stand** delante del robot
 > (§3). Con el peso en 0, el robot se queda en la postura de Regular medida en el .152. Por `rt/arm_sdk` se mueven
@@ -1334,9 +1335,50 @@ Los suaves y el abierto del pequeño, como el día anterior o mejor; **los abier
 Como los suaves del centro suenan igual, el micrófono oye lo mismo: lo que cambió es el golpe de la mano derecha en el
 borde del grande, el mismo que en la simple. Según el registro y el modelo, cae donde el día anterior (el centro de
 las puntas a 78–84 mm del centro del parche) y a la misma profundidad, y el codo se mueve más (8° a 138°/s, frente a
-5,4° a 117°/s). Falta ver dónde está de verdad la mano respecto al bongo: el plan usa el bongo estimado y las manos del
-día anterior. **Siguiente:** la espera en las alzadas del borde con dos capturas (las manos del borde con el bongo de
-hoy) y, si la derecha está desplazada, rehacer los dos planes.
+5,4° a 117°/s).
+
+**La espera en las alzadas del borde, con dos capturas** (`tocar_version.sh simple --solo-alzadas 20 --estirar 2
+--lento 1.5`: las dos manos en sus alzadas del borde, 9 cm sobre el parche, sin golpear). Con los brazos delante la
+cámara apenas ve el suelo (~1900 puntos) y su ajuste saltaba (4,0° y 1,7° en las dos capturas): las manos y el bongo,
+medidos los dos sin el ajuste del suelo (`medir_manos.py --sin-suelo`, con el bongo de la misma sesión medido con
+`medir_bongo.py --sin-suelo`), y lo mismo con las capturas de la espera del día anterior:
+
+| Centro de las puntas en la alzada (r, mm desde el centro del parche) | 2026-12-10: modelo / cámara | 2026-12-11: modelo / cámara |
+|---|---|---|
+| derecha, grande (aro a 105) | 72,8 / 79 | 84,7 / 88 |
+| izquierda, pequeño (aro a 88) | 56,1 / 58 | 66,5 / 66 |
+
+La diferencia entre el modelo y la cámara es la misma los dos días (a menos de 3 mm): el bongo estimado y las manos del
+plan valen. (Entre los dos días cambia la altura de la alzada, 8 y 10 cm sobre el parche, y con ella r.) La mano real
+menos la del modelo, igual que el día anterior (1–2 mm). Resultados: `analisis/resultados/manos_alzadas_borde_o_*.json`
+(hoy) y `manos_borde_alzadas_ayer_sinsuelo_*.json`, con los bongos sin el ajuste del suelo `libre_bongo_o_2.json` y
+`libre_bongo_20261210_183056_1.json`.
+
+**Dos tandas más de 4 compases de la extendida:**
+- con el plan de hoy otra vez: 32/33 (un abierto del grande no sonó; los abiertos del grande, −40,8 y −44,6 dBFS). La
+  derecha cayó ~6 mm más cerca del aro que en la primera: entre corridas el robot cambia de postura (golpeando, la
+  pelvis 3,5 mm más atrás; un pie se deslizó ~5 mm respecto al otro a lo largo de la tarde);
+- con los abiertos de la derecha a 40 mm del aro en vez de 30 (`plan_bongo.py --borde 0.040 0.030`, el resto igual):
+  33/33, la derecha donde se pedía (el centro de las puntas a 26–30 mm del aro) y **los abiertos del grande igual de
+  flojos** (−40,8 dBFS, como sus suaves). No es la distancia al aro.
+
+El robot golpea igual que el día anterior: además de dónde caen las puntas, el ángulo con que llega la mano (de la muñeca
+a las puntas, 19–20° respecto al parche; la muñeca a 43–48 mm sobre él), la dirección de los dedos, el seguimiento y el
+par de las juntas, iguales. **Lo que cambió son los tambores:** el espectro de los golpes (la media de cada clase, 80 ms
+desde el golpe) está un 5–8 % más grave en los dos:
+
+| Picos del espectro (Hz) | 2026-12-10 | 2026-12-11 (las tres tandas) |
+|---|---|---|
+| grande, abiertos | 516, 270 | 475, 252–258 |
+| grande, suaves | 311, 527 | 281–299, 492 |
+| pequeño, abierto | 656, 311 | 609–621, 299 |
+| pequeño, suaves | 340, 580 | 316–322, 568–615 |
+
+Los parches están algo más flojos (nadie los tocó: los parches de piel cambian con la humedad y la temperatura). En el
+grande, el abierto del borde perdió el modo de 516 Hz que lo hacía sonar fuerte. **Para que suene como el 2026-12-10,
+afinar los tambores a esos picos** (el grande, ~516 y 270 Hz; el pequeño, ~656 y 311), midiéndolos con el micrófono.
+De momento el bongo se queda así: las dos versiones tocan enteras, pero en la extendida los abiertos del grande no
+destacan y en la simple el grande suena más bajo que el pequeño.
 
 ## 6. Qué hay aquí
 
@@ -1365,7 +1407,8 @@ g1_bongo/
 │   ├── mapa.py                 el mapa de resultados
 │   ├── medir_bongo.py          §4: dónde está el bongo real, con una captura de la cámara del robot
 │   ├── plan_bongo.py           §5b: posturas para tocar el bongo medido -> resultados/plan_bongo.json
-│   ├── medir_manos.py          §5b: dónde están las manos reales respecto al modelo (cámara, sin marcas)
+│   ├── medir_manos.py          §5b: dónde están las manos reales respecto al modelo (cámara, sin marcas;
+│   │                           --sin-suelo: con los brazos delante, en el marco del bongo medido igual)
 │   ├── correccion_manos.py     §5b: media de "mano real - planeada" -> resultados/correccion_manos.json
 │   ├── analizar_golpes.py      §5b: dónde y a qué velocidad llega cada golpe, desde el registro del robot
 │   ├── identificar_brazo.py    §5b: respuesta del brazo real (etapa identificar)
@@ -1409,10 +1452,12 @@ g1_bongo/
   - guardar en el plan los parámetros con los que se toca (`--dinamica-exp`, `--bajar`...), para no pasarlos a mano;
   - el ajuste del suelo de `medir_bongo.py` a veces salta entre dos valores (−3,1° y −4,8°) en la misma escena;
   - la IMU deriva en el giro (hasta ~1,4°/min); el giro real del robot respecto al bongo es <1° en una canción.
-- **Las dos versiones tras reiniciar (§5e, 2026-12-11):** los abiertos del grande (la mano derecha en el borde) suenan
-  ~7 dB más flojos que el día anterior: medir las manos en las alzadas del borde con el bongo de hoy; en la simple, el
-  contraste de los estribillos (`--dinamica-exp` > 1) y el grande más flojo que el pequeño; comparar el bongo entre
-  sesiones sin el ajuste del suelo (`--sin-suelo`), que cambia de una sesión a otra.
+- **Las dos versiones tras reiniciar (§5e, 2026-12-11):** los abiertos del grande suenan ~7 dB más flojos que el día
+  anterior porque los tambores se desafinaron (5–8 % más graves), no por el robot: afinarlos a los picos del
+  2026-12-10 (grande ~516 y 270 Hz, pequeño ~656 y 311) y repetir 4 compases. En la simple, el contraste de los
+  estribillos (`--dinamica-exp` > 1). Comparar el bongo entre sesiones sin el ajuste del suelo (`--sin-suelo`), que
+  cambia de una sesión a otra; con los brazos delante, medir las manos también con `--sin-suelo`. El robot se recoloca
+  unos mm entre corridas (la postura de reposo y los pies).
 
 0. **Con la política (§5c):** hecho en el robot: los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s con
    el golpe que gira, en el centro (suenan al tope del micrófono) y en el borde de abajo (suenan los 10). Con

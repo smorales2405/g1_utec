@@ -97,6 +97,10 @@ def main():
     ap.add_argument("--medido", default=os.path.join(M.RESULTADOS, "bongo_medido.json"))
     ap.add_argument("--salida", default="manos_medidas.json", help="nombre del json en analisis/resultados/")
     ap.add_argument("--plan", help="plan_bongo.json con el que se movio el robot: mano real - mano planeada")
+    ap.add_argument("--sin-suelo", action="store_true", help="no corregir el montaje de la camara (el del URDF): con los "
+                    "brazos delante apenas se ve el suelo y su ajuste salta (2026-12-11: 4,0 y 1,7 grados en dos "
+                    "capturas iguales); con un --medido medido tambien con --sin-suelo, el bongo y las manos quedan "
+                    "en el mismo marco")
     a = ap.parse_args()
     cap = dict(np.load(a.captura))
     med = json.load(open(a.medido))
@@ -120,7 +124,10 @@ def main():
     t_cam = M.camara_en_mundo(m, d, cap, pelvis)         # pone tambien la q de la captura en el modelo
     p, _ = M.nube(cap)
     pw = M.transformar(t_cam, p)
-    t_cam, correccion = M.corregir_camara(t_cam, p, pw, cap)   # con el suelo, o con el acelerometro si no se ve bien
+    if a.sin_suelo:
+        correccion = "sin corregir (--sin-suelo): el montaje del URDF"
+    else:
+        t_cam, correccion = M.corregir_camara(t_cam, p, pw, cap)   # con el suelo, o el acelerometro si no se ve bien
     pw = M.transformar(t_cam, p)
     print(f"captura {os.path.basename(a.captura)}; bongo de {os.path.basename(a.medido)} ({med['captura']}); camara "
           f"corregida {correccion}")

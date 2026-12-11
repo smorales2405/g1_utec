@@ -42,15 +42,17 @@ def golpes_wav(ruta, umbral=-53.0, separacion=0.15):
 
 
 def emparejar(td, ts, tolerancia):
-    """Para cada tiempo de la partitura ts, el indice del golpe detectado td que le toca (o -1), y el desfase global."""
-    mejor = (-1, 0.0, 0.0)
+    """Para cada tiempo de la partitura ts, el indice del golpe detectado td que le toca (o -1), y el desfase global.
+    El primer golpe del tramo es uno de los primeros detectados (el robot empieza por el): con un patron que se repite
+    (el compas), cualquier desplazamiento de un paso empareja igual de bien, asi que entre los que mas emparejan vale
+    el que pone el primer golpe antes (los que suenan antes del tramo serian ruido)."""
+    mejor = (-1, 0.0)
     for i in range(min(len(td), 12)):
-        for k in range(min(len(ts), 4)):
-            off = td[i] - ts[k]
-            d = np.abs(td[None, :] - (ts[:, None] + off)).min(1)
-            n = int((d < tolerancia).sum())
-            if n > mejor[0] or (n == mejor[0] and d[d < tolerancia].mean() < mejor[2]):
-                mejor = (n, off, d[d < tolerancia].mean() if n else 1.0)
+        off = td[i] - ts[0]
+        d = np.abs(td[None, :] - (ts[:, None] + off)).min(1)
+        n = int((d < tolerancia).sum())
+        if n > mejor[0]:
+            mejor = (n, off)
     off = mejor[1]
     idx, usado = np.full(len(ts), -1), set()
     for k, t in enumerate(ts):
