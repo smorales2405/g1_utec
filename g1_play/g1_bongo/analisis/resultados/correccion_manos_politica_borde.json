@@ -1,0 +1,61 @@
+{
+ "que": "mano real - modelo con las juntas y el cuerpo medidos (analisis/medir_manos.py)",
+ "manos": {
+  "der": {
+   "desplazamiento_mundo_mm": [
+    -2.791881261580405,
+    -6.251068162176517,
+    1.8021815921984947
+   ],
+   "desviacion_mm": [
+    1.2763939197882377,
+    2.4171080388230677,
+    3.3909439051322403
+   ],
+   "medidas": [
+    {
+     "captura": "borde_alzadas_1.npz",
+     "plan": null,
+     "mm": [
+      -1.5154873417921675,
+      -3.833960123353449,
+      5.193125497330735
+     ]
+    },
+    {
+     "captura": "borde_alzadas_2.npz",
+     "plan": null,
+     "mm": [
+      -4.068275181368643,
+      -8.668176200999584,
+      -1.5887623129337456
+     ]
+    }
+   ]
+  },
+  "izq": {
+   "desplazamiento_mundo_mm": [
+    -3.078889705843845,
+    -2.177781369550216,
+    -6.680879758625378
+   ],
+   "desviacion_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "medidas": [
+    {
+     "captura": "borde_alzadas_2.npz",
+     "plan": null,
+     "mm": [
+      -3.078889705843845,
+      -2.177781369550216,
+      -6.680879758625378
+     ]
+    }
+   ]
+  }
+ },
+ "nota": "der: media de borde_alzadas_1 y _2; izq: solo borde_alzadas_2 (en la 1 el ajuste de la mano izquierda fallo, 45 mm)"
+}

@@ -5,6 +5,10 @@ moviendo los brazos por **`rt/arm_sdk`** para tocar un bongo con las manos. Aqu�
 robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el código de control (que correrá en el
 **PC2 del robot**) se prueba primero contra el simulador.
 
+> **Estado (2026-12-10):** el .152, de pie con la política de piernas nueva, **toca la partitura extendida entera**
+> (el martillo, 501 golpes): cada mano en su tambor, los golpes abiertos cerca del borde y los suaves en el centro;
+> suenan todos y los abiertos destacan. La configuración y cómo repetirla, en **§5e**.
+>
 > **Estado (2026-12-02):** el entorno funciona, **con el bongo del laboratorio en su stand** delante del robot
 > (§3). Con el peso en 0, el robot se queda en la postura de Regular medida en el .152. Por `rt/arm_sdk` se mueven
 > la cintura y los brazos, y se ven los contactos de los brazos con cada pieza del bongo. Con el stand a 0,30 m,
@@ -1142,6 +1146,88 @@ hembra, 6 en el macho (los de referencia) y 10 alternados empezando por la hembr
 
 **Con el robot tocando** las referencias tienen que ser también golpes del robot: ver el ritmo en §5c.
 
+## 5e. La configuración que funciona (2026-12-10): el martillo entero, con abiertos y suaves
+
+Con esto el .152 tocó la partitura extendida entera (501 golpes, 126 s): suenan todos, con 8 ms de dispersión, y los
+golpes abiertos suenan más fuertes y resuenan el doble que los suaves (§5c, «El martillo con los abiertos en el
+borde»).
+
+**El robot y la política.** El .152 con las manos de goma y el paquete de piernas
+`~/utec/g1_split_bongo152_20261204_legsimp10000` en el PC2. El usuario lo lanza con `./lanzar.sh brazos`
+(`deploy.py --arms none --arm_input --palm_mass 0 0`) y lo pone de pie con el mando: L2+B 3 s, L2+arriba, bajar la
+grúa, R2+A.
+
+**El bongo.** Centrado delante del robot, a **0,46 m** (del centro de la pelvis al tubo del stand), inclinado **~16°**
+hacia el robot (el teléfono marcaba 17–18°), con la altura en el mínimo. Medido: 0,460 m, 16,0°, lateral −1,6 cm, giro
+−3,0°. A 0,436 m ya no cabía el golpe de borde de la mano izquierda; entre 0,44 y 0,46 m sí.
+
+**Cada mano en su tambor:** la derecha siempre en el grande y la izquierda siempre en el pequeño. La partitura pide 6
+golpes en el pequeño y 2 en el grande por compás; así suenan 4 y 4, alternando. Cada golpe va a su sitio:
+
+| Golpe del compás | Mano | Tipo en la partitura | Dónde |
+|---|---|---|---|
+| 1 y 7 | derecha | abierto | grande, cerca del borde de abajo (centro de las puntas a 30 mm del aro) |
+| 3 y 5 | derecha | suave | grande, cerca del centro |
+| 8 | izquierda | abierto | pequeño, cerca del borde de abajo (a 30 mm del aro) |
+| 2, 4 y 6 | izquierda | suave | pequeño, en el centro |
+
+**Los archivos** (`analisis/resultados/`):
+
+| Archivo | Qué es | md5 (12) |
+|---|---|---|
+| `plan_martillo_mixto.json` | el plan que se toca (en el PC2, `~/utec/bongo/plan_martillo.json`) | `da66a04f3694` |
+| `plan_politica_mixto_base.json` | su base: la ida, la vuelta y los suaves (en el PC2, `plan_politica.json`) | `33df9dace68f` |
+| `plan_politica_borde_alzada09.json` | de donde salen las posturas de los abiertos | `dfc064bd7b5e` |
+| `cuerpo_robot_borde_golpes.json` | el cuerpo con el que golpea (pitch de la pelvis −7,3°), para los dos planes | `e84bb278498f` |
+| `correccion_manos_politica_ultima.json` | las manos medidas en la espera sobre el centro (para los suaves) | `5fc25426ff4d` |
+| `correccion_manos_politica_borde.json` | las manos medidas en las alzadas del borde (para los abiertos) | `b747769d8c4d` |
+| `bongo_medido.json` | el bongo con el que se hizo el plan | `13e03b2dc220` |
+
+`plan_martillo.json` y `plan_politica.json` se reescriben en cada sesión; las copias con nombre son las de esta
+configuración.
+
+**Tocar** (en el PC2, con la política de pie; la partitura `Am_blancas_extendida_119bpm.json` al lado):
+```bash
+cd ~/utec/bongo
+~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_martillo.json \
+    --partitura Am_blancas_extendida_119bpm.json --martillo --dinamica --dinamica-exp 1.0 --bajar 0.115 \
+    --subir 0.2 --pasar 0.6 --abajo 0 --subida rebote --descanso 0 --lento 1 --max-error 0.35 --temp-max 90 \
+    --hasta 127            # la canción entera; 4 compases: --hasta 8.1; 16: --hasta 32.3; solo mirar: --comprobar
+```
+- `--martillo`: las posturas por golpe del compás y la reasignación de tambores del plan.
+- `--dinamica --dinamica-exp 1.0 --bajar 0.115`: cada golpe baja en 0,115 / velocity s: los abiertos en 0,15–0,16
+  s y los suaves en 0,24 (más lentos, más bajos). Un suave dura 0,49 s con su subida, de los 0,50 s de cada mano: con
+  `--bajar` mayor, el programa no arranca.
+- `--pasar 0.6 --abajo 0 --subida rebote`: el golpe abierto (la consigna pasa del contacto y rebota).
+- **Sin `--compensar-giro`:** la IMU deriva y la cintura movía las manos (§5c).
+- Grabar desde la laptop a la vez: `GANANCIA=60 analisis/grabar_micro.sh 175 nombre` (§5d).
+
+**Antes de tocar:** medir el bongo con 3 capturas (solo lectura; el ajuste del suelo a veces salta ~1,5° y la
+distancia 15–20 mm: quedarse con las que coinciden). Si se movió más de ~5 mm o 1°, rehacer los dos planes con la
+medida nueva y el mismo cuerpo y manos:
+```bash
+R=analisis/resultados
+python3 analisis/plan_bongo.py --golpe giro --borde 0.030 0.030 --dedos-borde -172 172 \
+    --cuerpo $R/cuerpo_robot_borde_golpes.json --manos $R/correccion_manos_politica_ultima.json --salida base.json
+python3 analisis/plan_bongo.py --golpe giro --borde 0.030 0.030 --dedos-borde -172 172 --alzada 0.09 \
+    --cuerpo $R/cuerpo_robot_borde_golpes.json --manos $R/correccion_manos_politica_borde.json --salida borde.json
+python3 analisis/martillo.py --variante propio --punto mixto --cuerpo $R/cuerpo_robot_borde_golpes.json \
+    --manos $R/correccion_manos_politica_ultima.json --plan base.json --plan-borde borde.json --salida-plan mixto.json
+# y copiar al plan "desfase_ms" de plan_martillo_mixto.json (el desfase de cada golpe, medido en el audio)
+```
+`martillo.py` dice cuánto cambia el brazo del centro al borde: con 18–26° va bien; si salen 50° o más, el brazo ha
+cambiado de configuración (§5c) y no hay que tocar ese plan.
+
+**Si se relanza la política o se reinicia el robot,** el cuerpo puede cambiar: medir otra vez el bongo y hacer la
+espera con capturas (`tocar_cancion.sh --solo-preparar`, que da el cuerpo y las manos del centro); la espera en las
+alzadas del borde con dos capturas (`--solo-alzadas 15 --estirar 2 --lento 1.5`), que da las manos del borde; y el
+cuerpo con el que golpea, de una prueba corta en el borde (la media de piernas y cintura durante los golpes).
+
+**Lo que da en el robot:** la canción entera, 501/501 golpes; dispersión de 8,1 ms y 4 ms de deriva en 126 s; grande:
+abiertos −34,2 dBFS y 43 ms (en caer 20 dB), suaves −40,0 dBFS y 21 ms; pequeño: abierto −35,1 dBFS y 34 ms, suaves
+−38,6 dBFS y 26 ms; cada clase de golpe, en el mismo sitio de principio a fin (±1 mm). Error de seguimiento hasta
+38° (por los cambios de postura entre centro y borde) y los brazos a 70 °C. El bongo se movió 4 mm en la canción.
+
 ## 6. Qué hay aquí
 
 ```
@@ -1176,13 +1262,16 @@ g1_bongo/
 │   ├── cuerpo_politica.py      §5c: postura del cuerpo con la política (reposo y espera) -> cuerpo.json
 │   ├── grabar_micro.sh         §5d: graba desde la laptop el micrófono conectado al PC2
 │   ├── clasificar_golpes.py    §5d: cuándo sonó cada golpe y en qué tambor
-│   ├── martillo.py             el martillo (partitura extendida): alcance, espacio entre manos, plan adaptado
+│   ├── martillo.py             el martillo (partitura extendida): alcance, espacio entre manos, plan; variantes
+│   │                           adaptado, b y propio (cada mano en su tambor: --punto centro, borde o mixto)
 │   ├── martillo_corregir.py    el martillo: postura y desfase por golpe del compás, alzadas separadas
+│   ├── martillo_dedos.py       el martillo en el robot: dónde tocan las 4 puntas en cada golpe
 │   ├── capturas/               (local, no va al repo) capturas de robot/capturar_camara.py y audio/
 │   └── resultados/             colocacion.json (posturas de cada colocación), mapa.png, posturas.png,
 │                               bongo_medido.json (el bongo real medido) y, con la política (§5c),
 │                               colocacion_politica.json, cuerpo_sim_politica.json, plan_politica_sim.json
-│                               y plan_martillo_sim.json
+│                               y plan_martillo_sim.json; la configuración de §5e (plan_martillo_mixto.json y
+│                               los planes, el cuerpo y las manos de los que sale)
 ├── sim/
 │   ├── sim_bongo.py            simulador: MuJoCo + rt/arm_sdk + rt/lowstate + contactos
 │   ├── sim_politica.py         §5c: el simulador de la política (su paquete) con el bongo (~/venvs/g1sim)
@@ -1196,6 +1285,13 @@ g1_bongo/
 ```
 
 ## 7. Pendiente
+
+- **El martillo (§5e), hecho el 2026-12-10:** la canción entera con abiertos y suaves. Siguiente:
+  - el abierto del pequeño resuena menos que los del grande (34 ms frente a 43): probar su alzada más alta o más cerca
+    del aro;
+  - guardar en el plan los parámetros con los que se toca (`--dinamica-exp`, `--bajar`...), para no pasarlos a mano;
+  - el ajuste del suelo de `medir_bongo.py` a veces salta entre dos valores (−3,1° y −4,8°) en la misma escena;
+  - la IMU deriva en el giro (hasta ~1,4°/min); el giro real del robot respecto al bongo es <1° en una canción.
 
 0. **Con la política (§5c):** hecho en el robot: los golpes (8 de 8 suenan) y el ritmo de 10 golpes cada 0,5 s con
    el golpe que gira, en el centro (suenan al tope del micrófono) y en el borde de abajo (suenan los 10). Con

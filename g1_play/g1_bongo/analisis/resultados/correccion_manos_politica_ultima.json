@@ -1,0 +1,69 @@
+{
+ "que": "mano real - modelo con las juntas y el cuerpo medidos (analisis/medir_manos.py)",
+ "manos": {
+  "der": {
+   "desplazamiento_mundo_mm": [
+    -4.266113057381611,
+    -8.201746364745556,
+    -12.103838033815707
+   ],
+   "desviacion_mm": [
+    0.5037833758818175,
+    0.036270888687561786,
+    0.021531784651269703
+   ],
+   "medidas": [
+    {
+     "captura": "espera_ultima_1.npz",
+     "plan": "plan_provisional.json",
+     "mm": [
+      -4.769896433263429,
+      -8.165475476057996,
+      -12.082306249164438
+     ]
+    },
+    {
+     "captura": "espera_ultima_2.npz",
+     "plan": "plan_provisional.json",
+     "mm": [
+      -3.7623296814997937,
+      -8.238017253433119,
+      -12.125369818466977
+     ]
+    }
+   ]
+  },
+  "izq": {
+   "desplazamiento_mundo_mm": [
+    -5.055653289219693,
+    -0.1036547672626815,
+    -18.078843166300526
+   ],
+   "desviacion_mm": [
+    0.5805889388850121,
+    0.08325781157204966,
+    0.12130153942706912
+   ],
+   "medidas": [
+    {
+     "captura": "espera_ultima_1.npz",
+     "plan": "plan_provisional.json",
+     "mm": [
+      -5.636242228104705,
+      -0.020396955690631838,
+      -17.957541626873457
+     ]
+    },
+    {
+     "captura": "espera_ultima_2.npz",
+     "plan": "plan_provisional.json",
+     "mm": [
+      -4.475064350334681,
+      -0.18691257883473114,
+      -18.200144705727595
+     ]
+    }
+   ]
+  }
+ }
+}
