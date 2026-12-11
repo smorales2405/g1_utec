@@ -1049,6 +1049,50 @@ igual respecto al robot antes y después) vieron ese giro: probablemente deriva 
 marcó −0,6° como mucho, la cintura se quedó en 0 y cada mano cayó en el mismo sitio toda la canción (±1 mm entre
 cuartos).
 
+### El martillo con los abiertos en el borde y los suaves en el centro (2026-12-10, la canción entera)
+
+En este bongo el centro suena apagado: en la canción en el centro, cada golpe caía 20 dB en 22 ms (grande) y 28 ms
+(pequeño). **Todo en el borde** (`martillo.py --variante propio --punto borde`, las posturas «borde» de
+`plan_bongo.py --borde 0.030 0.030 --dedos-borde -172 172`) resuena más (38 / 43 ms) pero suena más bajo. Hizo falta:
+- **el cuerpo con el que golpea en el borde:** al golpear cerca del borde el robot se inclina 2,8° más hacia atrás
+  (pitch de la pelvis −7,3° frente a −4,5° en la espera; quieto en las alzadas del borde, no). Con el cuerpo de la
+  espera, el contacto planeado quedaba 13 mm por encima del parche y 27 de 33 golpes sonaban flojos. El cuerpo, la
+  media de piernas y cintura durante los golpes de una prueba;
+- **las manos medidas en la postura del borde** (`--solo-alzadas` con dos capturas): con los brazos más recogidos, las
+  manos reales quedan 11–14 mm más altas que con la corrección del centro. Las capturas ahí son más ruidosas (en una,
+  el ajuste de la izquierda falló por 45 mm);
+- **los dedos hacia el centro del parche** (`--dedos-borde`): con el cuerpo del robot salían girados ~35° y las
+  puntas escalonadas (el índice a 6 mm del aro).
+
+**Los abiertos en el borde y los suaves en el centro, como la partitura** (`--punto mixto`): los golpes 1 y 7 de la
+derecha y 8 de la izquierda con las posturas del borde de `--plan-borde`; los demás, en el centro. Las dos familias de
+posturas tienen que ser la misma: con el cuerpo de la espera y el del borde, el brazo salía con configuraciones
+distintas y el paso del centro al borde pedía 55–69° en una articulación; con el cuerpo de los golpes en el borde para
+los dos planes, 18–26° (hombro y codo). Al principio los abiertos sonaban 3–7 dB más bajos que los suaves: la alzada
+del borde a 9 cm (`plan_bongo.py --alzada 0.09`) y los suaves más lentos (`--bajar 0.115 --dinamica-exp 1.0`: 0,24 s
+frente a 0,15–0,16 de los abiertos; con los 0,05 s abajo de los suaves y la subida, 0,49 s de los 0,50 de cada mano),
+más el desfase de cada golpe del compás medido en el audio:
+```bash
+python3 analisis/plan_bongo.py --golpe giro --borde 0.030 0.030 --dedos-borde -172 172 --cuerpo CUERPO_BORDE \
+    --manos MANOS_CENTRO --salida plan_base.json                       # la ida, la vuelta y los suaves
+python3 analisis/plan_bongo.py --golpe giro --borde 0.030 0.030 --dedos-borde -172 172 --alzada 0.09 \
+    --cuerpo CUERPO_BORDE --manos MANOS_BORDE --salida plan_borde.json # los abiertos
+python3 analisis/martillo.py --variante propio --punto mixto --cuerpo CUERPO_BORDE --manos MANOS_CENTRO \
+    --plan plan_base.json --plan-borde plan_borde.json --salida-plan analisis/resultados/plan_martillo.json
+# en el PC2, como el martillo de cada mano en su tambor, con --dinamica-exp 1.0 --bajar 0.115
+```
+
+| Martillo en el robot | Golpes | Ritmo | Grande: abiertos / suaves | Pequeño: abierto / suaves |
+|---|---|---|---|---|
+| Todo en el centro, 4 compases | 33 / 33 | 10,1 ms | −36,8 dBFS, 24 ms / −35,4, 21 ms | −39,5, 24 ms / −38,6, 32 ms |
+| Mixto, sin ajustes | 32 / 33 | 11,0 ms | −41,3, 48 ms / −37,9, 20 ms | −41,1, 34 ms / −35,9, 21 ms |
+| Mixto, ajustado, 16 compases | 129 / 129 | 7,4 ms | −36,0, 44 ms / −39,4, 20 ms | −35,3, 39 ms / −38,6, 25 ms |
+| **Mixto, ajustado, la canción entera** | **501 / 501** | 8,1 ms | **−34,2, 43 ms / −40,0, 21 ms** | **−35,1, 34 ms / −38,6, 26 ms** |
+
+(Volumen medio del pico y tiempo en caer 20 dB.) En la canción, cada clase de golpe cayó en el mismo sitio de
+principio a fin (±1 mm): los abiertos a ~20 mm del aro del grande y ~27 del pequeño. El error de seguimiento llega a
+37° por los cambios de postura; los brazos, a 70 °C.
+
 ## 5d. El micrófono del bongo
 
 Un micrófono inalámbrico Hippo en el bongo, con su receptor USB-C conectado al PC2 del .152. Sirve para saber
