@@ -9,8 +9,9 @@
 #                                              8.1 / 32.3: 4 / 16 compases de la extendida)
 #   ./tocar_version.sh extendida --comprobar   solo las comprobaciones, sin mover nada
 #
-# Los planes (plan_extendida.json y plan_simple.json) se copian desde la laptop (analisis/resultados/
-# plan_martillo_mixto.json y plan_simple_borde.json); si su md5 no es el de la configuracion documentada, avisa.
+# Los planes (plan_extendida.json y plan_simple.json) se copian desde la laptop (analisis/resultados/, README §5e):
+# los del 2026-12-10 (plan_martillo_mixto.json y plan_simple_borde.json) o los del 2026-12-11, rehechos para el bongo
+# movido (plan_extendida_20261211.json y plan_simple_20261211.json). Si el md5 no es de ninguno de ellos, avisa.
 set -euo pipefail
 cd "$(dirname "$0")"
 PY=${PY:-$HOME/utec/teleoperacion/env_tv/bin/python}
@@ -19,12 +20,14 @@ version=${1:-}
 [ $# -gt 0 ] && shift
 case "$version" in
     extendida)
-        PLAN=plan_extendida.json; MD5=da66a04f3694; PARTITURA=Am_blancas_extendida_119bpm.json
+        PLAN=plan_extendida.json; PARTITURA=Am_blancas_extendida_119bpm.json
+        MD5S=("da66a04f3694 2026-12-10" "544b4bf1f963 2026-12-11")
         # el martillo: posturas por golpe del compas; los suaves bajan mas despacio (0.115 / velocity) que los abiertos
         GOLPE=(--martillo --dinamica --dinamica-exp 1.0 --bajar 0.115 --subir 0.2 --pasar 0.6 --abajo 0
                --subida rebote --descanso 0) ;;
     simple)
-        PLAN=plan_simple.json; MD5=dfc064bd7b5e; PARTITURA=Am_blancas_simple_119bpm.json
+        PLAN=plan_simple.json; PARTITURA=Am_blancas_simple_119bpm.json
+        MD5S=("dfc064bd7b5e 2026-12-10" "b897b2c5560e 2026-12-11")
         # cada mano en su tambor, en el borde de abajo; la bajada, 0.15 / velocity
         GOLPE=(--punto borde --dinamica --bajar 0.15 --pasar 0.6 --abajo 0 --subida rebote) ;;
     *)
@@ -36,10 +39,14 @@ for f in "$PLAN" "$PARTITURA" tocar_bongo_politica.py; do
     [ -f "$f" ] || { echo "falta $f en $(pwd)" >&2; exit 1; }
 done
 md5=$(md5sum "$PLAN" | cut -c1-12)
-if [ "$md5" != "$MD5" ]; then
-    echo "AVISO: $PLAN tiene md5 $md5, no el de la configuracion documentada ($MD5): un plan rehecho?" >&2
+de="sin documentar"
+for m in "${MD5S[@]}"; do
+    [ "${m%% *}" = "$md5" ] && de="el del ${m#* }"
+done
+if [ "$de" = "sin documentar" ]; then
+    echo "AVISO: $PLAN tiene md5 $md5, que no es de ningun plan documentado (${MD5S[*]}): un plan rehecho?" >&2
 fi
-echo "version $version: $PLAN ($md5), $PARTITURA"
+echo "version $version: $PLAN ($md5, $de), $PARTITURA"
 
 # sin --compensar-giro: la IMU deriva y la cintura movia las manos (README §5c)
 exec "$PY" tocar_bongo_politica.py --robot --etapa ritmo --plan "$PLAN" --partitura "$PARTITURA" "${GOLPE[@]}" \
