@@ -7,7 +7,8 @@ robot en MuJoCo recibe y publica por DDS lo mismo que el real, así que el códi
 
 > **Estado (2026-12-10):** el .152, de pie con la política de piernas nueva, **toca la partitura extendida entera**
 > (el martillo, 501 golpes): cada mano en su tambor, los golpes abiertos cerca del borde y los suaves en el centro;
-> suenan todos y los abiertos destacan. La configuración y cómo repetirla, en **§5e**.
+> suenan todos y los abiertos destacan. La partitura simple, preparada para la misma inclinación (~16°). Las dos
+> versiones, cómo tocarlas (`robot/tocar_version.sh`) y cómo repetir la configuración, en **§5e**.
 >
 > **Estado (2026-12-02):** el entorno funciona, **con el bongo del laboratorio en su stand** delante del robot
 > (§3). Con el peso en 0, el robot se queda en la postura de Regular medida en el .152. Por `rt/arm_sdk` se mueven
@@ -1146,11 +1147,25 @@ hembra, 6 en el macho (los de referencia) y 10 alternados empezando por la hembr
 
 **Con el robot tocando** las referencias tienen que ser también golpes del robot: ver el ritmo en §5c.
 
-## 5e. La configuración que funciona (2026-12-10): el martillo entero, con abiertos y suaves
+## 5e. La configuración que funciona (2026-12-10): las dos partituras, con el bongo a ~16°
 
-Con esto el .152 tocó la partitura extendida entera (501 golpes, 126 s): suenan todos, con 8 ms de dispersión, y los
-golpes abiertos suenan más fuertes y resuenan el doble que los suaves (§5c, «El martillo con los abiertos en el
-borde»).
+Dos versiones listas, con el mismo bongo y los mismos planes de base:
+- **la extendida** (`Am_blancas_extendida_119bpm.json`, el martillo, 501 golpes): el .152 la tocó entera; suenan
+  todos, con 8 ms de dispersión, y los golpes abiertos suenan más fuertes y resuenan el doble que los suaves (§5c,
+  «El martillo con los abiertos en el borde»);
+- **la simple** (`Am_blancas_simple_119bpm.json`, 251 golpes, todos abiertos, la derecha en el grande y la izquierda
+  en el pequeño, uno cada 0,504 s): todos cerca del borde de abajo, con las posturas de los abiertos de la extendida.
+  Probada en la simulación (los primeros 20 s: 40/40 en los parches, el centro de las puntas a 33–35 mm del aro, la
+  punta más lejana a 12–15 mm); falta probarla en el robot con esta inclinación (el 2026-12-04, a 32°, sonó entera).
+
+`robot/tocar_version.sh` (en el PC2, al lado de `tocar_bongo_politica.py`) toca cualquiera de las dos con su plan y
+sus parámetros, y avisa si el plan no es el de esta configuración:
+```bash
+cd ~/utec/bongo
+./tocar_version.sh extendida               # la canción entera (--hasta 8.1 / 32.3: 4 / 16 compases)
+./tocar_version.sh simple                  # la canción entera (--hasta 9.6: la intro de 20 golpes)
+./tocar_version.sh simple --comprobar      # solo las comprobaciones
+```
 
 **El robot y la política.** El .152 con las manos de goma y el paquete de piernas
 `~/utec/g1_split_bongo152_20261204_legsimp10000` en el PC2. El usuario lo lanza con `./lanzar.sh brazos`
@@ -1175,18 +1190,20 @@ golpes en el pequeño y 2 en el grande por compás; así suenan 4 y 4, alternand
 
 | Archivo | Qué es | md5 (12) |
 |---|---|---|
-| `plan_martillo_mixto.json` | el plan que se toca (en el PC2, `~/utec/bongo/plan_martillo.json`) | `da66a04f3694` |
-| `plan_politica_mixto_base.json` | su base: la ida, la vuelta y los suaves (en el PC2, `plan_politica.json`) | `33df9dace68f` |
-| `plan_politica_borde_alzada09.json` | de donde salen las posturas de los abiertos | `dfc064bd7b5e` |
+| `plan_martillo_mixto.json` | la extendida (en el PC2, `plan_extendida.json`) | `da66a04f3694` |
+| `plan_simple_borde.json` | la simple (en el PC2, `plan_simple.json`) | `dfc064bd7b5e` |
+| `plan_politica_mixto_base.json` | la base de la extendida: la ida, la vuelta y los suaves | `33df9dace68f` |
+| `plan_politica_borde_alzada09.json` | de donde salen los abiertos de la extendida (= `plan_simple_borde.json`) | `dfc064bd7b5e` |
 | `cuerpo_robot_borde_golpes.json` | el cuerpo con el que golpea (pitch de la pelvis −7,3°), para los dos planes | `e84bb278498f` |
 | `correccion_manos_politica_ultima.json` | las manos medidas en la espera sobre el centro (para los suaves) | `5fc25426ff4d` |
 | `correccion_manos_politica_borde.json` | las manos medidas en las alzadas del borde (para los abiertos) | `b747769d8c4d` |
 | `bongo_medido.json` | el bongo con el que se hizo el plan | `13e03b2dc220` |
 
 `plan_martillo.json` y `plan_politica.json` se reescriben en cada sesión; las copias con nombre son las de esta
-configuración.
+configuración. Al PC2: `scp plan_martillo_mixto.json unitree@192.168.0.152:~/utec/bongo/plan_extendida.json` y
+`scp plan_simple_borde.json unitree@192.168.0.152:~/utec/bongo/plan_simple.json`, más `robot/tocar_version.sh`.
 
-**Tocar** (en el PC2, con la política de pie; la partitura `Am_blancas_extendida_119bpm.json` al lado):
+**Lo que hace `tocar_version.sh extendida`** (en el PC2, con la política de pie):
 ```bash
 cd ~/utec/bongo
 ~/utec/teleoperacion/env_tv/bin/python tocar_bongo_politica.py --robot --etapa ritmo --plan plan_martillo.json \
@@ -1201,6 +1218,12 @@ cd ~/utec/bongo
 - `--pasar 0.6 --abajo 0 --subida rebote`: el golpe abierto (la consigna pasa del contacto y rebota).
 - **Sin `--compensar-giro`:** la IMU deriva y la cintura movía las manos (§5c).
 - Grabar desde la laptop a la vez: `GANANCIA=60 analisis/grabar_micro.sh 175 nombre` (§5d).
+
+**`tocar_version.sh simple`:** `--plan plan_simple.json --partitura Am_blancas_simple_119bpm.json --punto borde
+--dinamica --bajar 0.15 --pasar 0.6 --abajo 0 --subida rebote --lento 1 --max-error 0.35 --temp-max 90`, sin
+`--martillo` (cada mano en su tambor) y sin `--dinamica-exp` (1: la bajada es 0,15 / velocity, de 0,15 a 0,23 s).
+Cada mano golpea cada 1,008 s, así que sobra tiempo. Si el bongo se mueve, `plan_simple_borde.json` se rehace con el
+segundo `plan_bongo.py` de abajo (el de `borde.json`).
 
 **Antes de tocar:** medir el bongo con 3 capturas (solo lectura; el ajuste del suelo a veces salta ~1,5° y la
 distancia 15–20 mm: quedarse con las que coinciden). Si se movió más de ~5 mm o 1°, rehacer los dos planes con la
@@ -1281,7 +1304,8 @@ g1_bongo/
     ├── tocar_bongo.py          §5b: toca el bongo por rt/arm_sdk (simulador, o el robot con --robot)
     ├── tocar_bongo_politica.py §5c: lo mismo por rt/arm_reference, con la política de piernas
     ├── medir_postura.py        SOLO LECTURA, en el PC2: postura y IMU desde rt/lowstate
-    └── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
+    ├── capturar_camara.py      SOLO LECTURA, en el PC2: la D435i (profundidad, color, acelerómetro) y rt/lowstate
+    └── tocar_version.sh        §5e: en el PC2, toca la versión extendida o la simple con su plan y sus parámetros
 ```
 
 ## 7. Pendiente
