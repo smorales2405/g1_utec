@@ -55,6 +55,9 @@ REMAPEO_B = {"izq_grande": "izq_pequeno", "der_pequeno@3": "der_grande", "der_pe
 # ni parche compartido. Suenan 4 y 4 por compas (la partitura: 6 en el pequeño y 2 en el grande)
 COMPAS_PROPIO = [("der", "grande"), ("izq", "pequeno")] * 4
 REMAPEO_PROPIO = {"izq_grande": "izq_pequeno", "der_pequeno": "der_grande"}
+# los golpes abiertos de la partitura (los demas, suaves), por mano y posicion del compas: con --punto mixto, en el borde
+ABIERTOS = {"der": (1, 7), "izq": (8,)}
+ABIERTOS_TXT = "1 y 7 de la derecha y 8 de la izquierda"
 GOLPE = dict(bajar=0.15, subir=0.30, pasar=0.6)        # el golpe abierto de ahora: acelera al bajar, rebota al subir
 MEJORES = 4                                            # parejas de cada tambor que se prueban en el compas
 ALTO_PASO = 0.12                                       # m: el punto de paso de la vuelta, sobre la mitad del camino
@@ -175,10 +178,16 @@ def main():
     ap.add_argument("--variante", choices=("adaptado", "b", "propio"), default="adaptado", help="el martillo adaptado "
                     "(la izquierda siempre en el pequeño), la opcion B (ademas, la derecha da los golpes 3 y 5 en el "
                     "grande) o propio (cada mano siempre en su tambor, en el punto con las puntas mas centradas)")
-    ap.add_argument("--punto", choices=("centro", "borde"), default="centro", help="--variante propio: centro (las "
-                    "puntas mas centradas de la cuadricula) o borde (las posturas del borde de abajo de --plan, el de "
-                    "plan_bongo.py --borde: resuena mas; 2026-12-04, en el centro caia 20 dB en 32-39 ms, cerca del "
-                    "borde en 54-80)")
+    ap.add_argument("--punto", choices=("centro", "borde", "mixto"), default="centro", help="--variante propio: "
+                    "centro (las puntas mas centradas de la cuadricula), borde (las posturas del borde de abajo de --plan, "
+                    "el de plan_bongo.py --borde: resuena mas; 2026-12-04, en el centro caia 20 dB en 32-39 ms, cerca del "
+                    "borde en 54-80) o mixto (como la partitura: los abiertos, golpes %s, en el borde de --plan-borde; los "
+                    "suaves en el centro)" % ABIERTOS_TXT)
+    ap.add_argument("--plan-borde", help="--punto mixto: el plan de plan_bongo.py del que salen las posturas del borde "
+                    "(hecho con el cuerpo y las manos de los golpes en el borde; por defecto --plan). Las del centro se "
+                    "buscan desde su postura del centro (la misma familia de posturas del brazo: en el robot, el plan del "
+                    "borde y el de la espera salian a 50-55 grados y el paso del centro al borde pedia 69); --plan, el de "
+                    "la ida y la vuelta, conviene que sea este mismo")
     ap.add_argument("--exacto", action="store_true", help="el plan del martillo exacto (las dos manos en los dos "
                     "tambores; se cruzan), no el adaptado")
     a = ap.parse_args()
@@ -232,6 +241,10 @@ def main():
                     PUNTOS_R[tb_] = tuple(sorted(set(PUNTOS_R[tb_]) | {rr}))
             PUNTOS_T_ = set(PUNTOS_T) | {dp[1], ip[1], dg[1]}
             globals()["PUNTOS_T"] = tuple(sorted(PUNTOS_T_))
+        semilla = {}                                   # --punto mixto: el centro, en la familia de posturas del borde
+        if a.variante == "propio" and a.punto == "mixto":
+            pb = json.load(open(a.plan_borde or a.plan))
+            semilla = {lado: np.array(pb["manos"][lado]["centro"]["q"]) for lado in ("der", "izq")}
         for lado in ("der", "izq"):
             PB.colocar(col, -correccion[lado])
             otra = C.mano("izq" if lado == "der" else "der")
@@ -240,13 +253,14 @@ def main():
             for tambor in ("grande", "pequeno"):
                 if a.variante == "propio" and (lado, tambor) not in (("der", "grande"), ("izq", "pequeno")):
                     continue                           # cada mano solo en su tambor
-                previas = []
+                previas = [semilla[lado]] if semilla else []
                 for r, t in itertools.product(PUNTOS_R[tambor], PUNTOS_T):
                     if solo is not None and (lado, tambor, r, t) not in solo:
                         continue
-                    x = C.tarea(lado, "punto", previas, tambor=tambor, rt=(r / 1000, t / 1000))
+                    x = C.tarea(lado, "punto", previas, tambor=tambor, rt=(r / 1000, t / 1000),
+                                solo_previas=bool(semilla))
                     res[(lado, tambor, r, t)] = x
-                    if x["ok"]:
+                    if x["ok"] and not semilla:                # con semilla, cada punto desde ella (no en cadena)
                         previas = [np.array(x["q"])] + previas[:3]
                 ok = [(r, t) for (l_, tb, r, t), x in res.items() if l_ == lado and tb == tambor and x["ok"]]
                 hechos = sum(1 for k in res if k[:2] == (lado, tambor))
@@ -427,9 +441,21 @@ def propio(a, m, d, q0, col, correccion, res, hd, hi):
             radios_mm=dict(zip(("der_grande", "izq_pequeno"), mejor["radios_mm"])), remapeo=REMAPEO_PROPIO,
             salto_grados=0.0, posturas={k: dict(q=v[0], alzada=v[1]) for k, v in mejor["postura"].items()}, via={},
             paso_s=PASO, compas=8, desfase_ms={})
+        if a.punto == "mixto":                         # los abiertos, en el borde de --plan-borde
+            borde = json.load(open(a.plan_borde or a.plan))
+            mt = plan["martillo"]
+            mt.update(punto="mixto", abiertos=ABIERTOS, plan_borde=os.path.basename(a.plan_borde or a.plan),
+                      borde_m=borde["borde_m"], dedos_borde=borde.get("dedos_borde"))
+            for lado, tb in (("der", "grande"), ("izq", "pequeno")):
+                x = borde["manos"][lado]["borde"]
+                for pos in ABIERTOS[lado]:
+                    mt["posturas"][f"{lado}_{tb}@{pos}"] = dict(q=x["q"], alzada=x["alzada"])
+                salto = np.degrees(np.abs(np.array(x["alzada"]) - np.array(mt["posturas"][f"{lado}_{tb}"]["alzada"])))
+                print(f"  {lado}: los abiertos ({', '.join(map(str, ABIERTOS[lado]))}) en el borde de {mt['plan_borde']}; "
+                      f"de la alzada del centro a la del borde, {salto.max():.0f} grados")
         json.dump(plan, open(a.salida_plan, "w"), indent=1)
-        print(f"plan del martillo (propio): {a.salida_plan} (manos a {mejor['manos_mm']:.0f} mm, brazos a "
-              f"{mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
+        print(f"plan del martillo (propio{', mixto' if a.punto == 'mixto' else ''}): {a.salida_plan} (manos a "
+              f"{mejor['manos_mm']:.0f} mm, brazos a {mejor['brazos_mm']:.0f} mm{', CHOCA' if mejor['choques'] else ''})")
 
 
 def propio_borde(a, m, d, q0, col, correccion, hd, hi, limite):
