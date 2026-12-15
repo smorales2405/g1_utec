@@ -8,6 +8,7 @@
 #   ./tocar_version.sh simple --hasta 9.6      solo hasta ese segundo de la partitura (9.6: la intro de la simple;
 #                                              8.1 / 32.3: 4 / 16 compases de la extendida)
 #   ./tocar_version.sh extendida --comprobar   solo las comprobaciones, sin mover nada
+#   ./tocar_version.sh simple --aplauso        despues del ultimo golpe, aplaude (gesto_aplauso.json) antes de volver
 #
 # Los planes (plan_extendida.json y plan_simple.json) se copian desde la laptop (analisis/resultados/, README §5e):
 # los del 2026-12-10 (plan_martillo_mixto.json y plan_simple_borde.json) o los del 2026-12-11, rehechos para el bongo

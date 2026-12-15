@@ -904,6 +904,23 @@ En el robot, `deploy.py` aplica la consigna ~90 ms más tarde que en la simulaci
 piernas (con 90 ms el robot se cae), por eso el retraso de los brazos va en `--retraso-sim` (por defecto 0; 80-90 para
 parecerse al robot).
 
+### El aplauso al terminar (opcional, `--aplauso`, 2026-12-14)
+
+```bash
+./version.sh tocar simple --aplauso          # también con extendida y con todo
+```
+El gesto es la acción `clap` de Unitree (id 17), grabada en el .152 en control normal con `robot/grabar_gesto.py`
+(solo lee) mientras `robot/gesto_sdk.py` la lanzaba. No hay política nueva: son otras posturas por `rt/arm_reference`.
+`analisis/aplauso.py` deja en `robot/gesto_aplauso.json` solo las 3 palmadas (1,3 s), con ajustes constantes en las 7
+juntas de cada brazo para que en cada palmada las palmas queden paralelas y centradas, una sobre otra, con 6 mm de
+hueco. Tras el último golpe los brazos van directo desde las alzadas a la primera palmada, en un arco de 2,5 s sin
+paradas (sin echar los hombros atrás), aplauden, van a `pecho` y siguen la vuelta de siempre.
+
+**En el robot (2026-12-14), con la simple hasta 9,6 s: 20/20 golpes y las manos centradas una sobre otra** (medido: 3 mm
+de desfase en el plano de la palma, 5° entre palmas), sin rozar el bongo; del último golpe a la primera palmada, 3,6 s.
+Dos versiones anteriores se vieron abierta y lenta (hombros separados, entrada por `paso` y `pecho`) y desalineada
+(65 mm en el plano de la palma). La canción entera y la extendida con `--aplauso`, sin probar.
+
 ### El martillo (partitura «extendida»): geometría (2026-12-07, análisis)
 
 La partitura `Am_blancas_extendida_119bpm.json` es un martillo de bongó: 501 golpes, uno cada 0,252 s alternando las

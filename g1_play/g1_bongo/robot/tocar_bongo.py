@@ -113,6 +113,21 @@ RITMO_ASENTAR = 1.0                      # s (x --lento): quietos en la espera a
 ESPERAR_INICIO_MAX = 120.0               # s: con --esperar-inicio, quietas en las alzadas como mucho esto; despues, vuelta
 
 
+APLAUSO = os.path.join(AQUI, "gesto_aplauso.json")   # analisis/aplauso.py (en el PC2, al lado del programa)
+T_APLAUSO = (2.5, 1.5)                   # s (x --lento): de las alzadas a la primera palmada, y de la ultima a "pecho"
+
+
+def cargar_aplauso():
+    """Las posturas (N x 17) del aplauso y su frecuencia."""
+    try:
+        g = json.load(open(APLAUSO))
+    except OSError:
+        sys.exit(f"--aplauso: falta {APLAUSO}")
+    if g["juntas"] != JUNTAS:
+        sys.exit("--aplauso: el gesto no tiene las juntas de la cintura y los brazos en el orden de g1.py")
+    return np.array(g["q"]), float(g["hz"]), np.array(g["arco"])
+
+
 def secuencia_ritmo(a):
     """Golpes de la etapa ritmo: lista de (t en s desde el primero, mano, intensidad, t en la partitura, tambor, tipo,
     clave de su postura en el plan del martillo, desfase en s: lo que ese golpe llega tarde, que se adelanta).
@@ -500,6 +515,7 @@ class Bongo:
             self.volver("fin de la etapa")
             return
         aviso(f"EN ESPERA: las manos {100 * pl.get('alzada_m', 0.06):.0f} cm sobre el centro de los parches")
+        aplaude = getattr(self.a, "aplauso", False) and not getattr(self.a, "solo_alzadas", 0)
         if self.a.etapa == "espera":
             self.fase = "espera"
             self.quieto(self.a.quieto)
@@ -543,9 +559,37 @@ class Bongo:
                     self.fase = "pausa"
                     self.quieto(resto)
             self.golpeando = False
-            self.trasladar(espera, "a la espera")
+            if not aplaude:                                  # con aplauso, directo desde las alzadas
+                self.trasladar(espera, "a la espera")
             self.pila[-1] = espera.copy()
+        if aplaude:
+            self.aplaudir(len(subida) + 1)                   # pila: inicio, subida..., pecho, paso, espera
         self.volver("fin de la etapa")
+
+    def aplaudir(self, i_pecho):
+        """Despues de tocar: de las alzadas del ultimo golpe directo a las palmadas del gesto grabado y despues a
+        "pecho", desde donde sigue la vuelta de siempre (tambien si hay que volver a medias: recto a "pecho", sin paso
+        ni espera). La entrada es un arco, sin paradas. Las distancias: analisis/aplauso.py."""
+        gesto, hz, arco = cargar_aplauso()
+        pecho = self.pila[i_pecho]
+        gesto[:, :3] = pecho[:3]                             # la cintura, donde estaba
+        del self.pila[i_pecho + 1:]
+        aviso(f"APLAUSO: {len(gesto) / hz * self.a.lento:.1f} s")
+        self.fase = "aplauso_entra"
+        self.historia = []
+        self.golpeando = True     # como en los golpes: la consigna hasta --max-error de la medida (con 0.12, se frena)
+        p0, n = self.q_des.copy(), int(round(T_APLAUSO[0] * self.a.lento * self.hz))
+        for k in range(1, n + 1):
+            self.q_des = p0 + (gesto[0] - p0) * suave(k / n) + arco * np.sin(np.pi * k / n)
+            self.enviar()
+        self.fase = "aplauso"
+        t = np.arange(len(gesto)) / hz * self.a.lento
+        for k in range(1, int(round(t[-1] * self.hz)) + 1):
+            self.q_des = np.array([np.interp(k / self.hz, t, gesto[:, j]) for j in range(gesto.shape[1])])
+            self.enviar()
+        self.fase = "aplauso_sale"
+        self.tramo(pecho, T_APLAUSO[1] * self.a.lento)
+        self.golpeando = False
 
     def ritmo(self, espera):
         """Golpes en --punto (centro o borde), en el orden de --patron (o de --partitura), uno cada --periodo s. Cada

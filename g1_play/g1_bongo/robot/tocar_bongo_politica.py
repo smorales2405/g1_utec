@@ -402,7 +402,13 @@ def main():
     ap.add_argument("--subir", type=float, default=None, help="golpes y ritmo: s de la subida (x --lento; por defecto 0.30)")
     ap.add_argument("--golpe-suave", action="store_true", help="la bajada del golpe frena al final (coseno), como "
                     "en tocar_bongo.py; por defecto acelera hasta el parche")
+    ap.add_argument("--aplauso", action="store_true", help="ritmo: despues del ultimo golpe, aplaudir "
+                    "(gesto_aplauso.json) antes de volver")
     a = ap.parse_args()
+    if a.aplauso:
+        if a.etapa != "ritmo":
+            sys.exit("--aplauso: solo en la etapa ritmo")
+        TB.cargar_aplauso()                                  # que falte antes de moverse, no despues de tocar
     if a.golpe_suave:
         BongoPolitica.GOLPE = dict(TB.GOLPE, asentar=0.25)
     if a.abajo is not None:

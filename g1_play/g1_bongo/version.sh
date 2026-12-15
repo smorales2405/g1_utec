@@ -10,6 +10,7 @@
 #   ./version.sh tocar simple --hasta 9.6     solo hasta ese segundo de la partitura (simple 9.6: la intro de 20
 #                                             golpes; extendida 8.1 / 32.3: 4 / 16 compases); tambien --desde S
 #   ./version.sh tocar extendida --sin-grabar sin el microfono
+#   ./version.sh tocar simple --aplauso       despues del ultimo golpe, el robot aplaude (opcional; tambien con todo)
 #   ./version.sh tocar simple --sin-esperar   sin el segundo [Enter]: empieza a golpear en cuanto llega a las alzadas
 #   ./version.sh preparar --rehacer           rehace los planes aunque el bongo no se haya movido
 #   ./version.sh planes CAP1.npz CAP2.npz     solo los planes, con capturas del bongo ya tomadas (sin el robot)
@@ -28,8 +29,8 @@
 #   las alzadas del primer golpe y las deja quietas ahi (--esperar-inicio); entonces pide otro [Enter]: empieza a
 #   grabar el microfono (GANANCIA 60) y los golpes empiezan. Sin ese [Enter] en 110 s (o con Ctrl-C), el robot vuelve
 #   sin golpear (y si no, el programa del PC2 vuelve solo a los 120 s). Al final cuenta los golpes de la partitura que
-#   sonaron (analisis/sonido_golpes.py). Ctrl-C en cualquier momento: el programa del PC2 vuelve con los brazos por su
-#   camino (una segunda vez sale de este script; el robot sigue volviendo). Lo que no es --desde, --hasta,
+#   sonaron (analisis/sonido_golpes.py). Con --aplauso, al acabar aplaude antes de volver.
+#   Ctrl-C en cualquier momento: el programa del PC2 vuelve con los brazos por su camino (una segunda vez sale de este script; el robot sigue volviendo). Lo que no es --desde, --hasta,
 #   --sin-grabar ni --sin-esperar va a tocar_version.sh (y de ahi a tocar_bongo_politica.py).
 #
 # Variables: ROBOT (192.168.0.152), PARTITURAS (~/Documents/G1 Bongos), GANANCIA (60).
@@ -103,12 +104,13 @@ comprobar() {   # comprobar <version>: ./tocar_version.sh <version> --comprobar 
 COPIADOS=0
 al_pc2() {   # el programa, las dos partituras y tocar_version.sh al PC2, solo los que cambiaron (COPIADOS: cuantos)
     local locales=(robot/tocar_bongo.py robot/tocar_bongo_politica.py robot/capturar_camara.py g1.py
-                   robot/tocar_version.sh "$(partitura simple)" "$(partitura extendida)")
+                   robot/tocar_version.sh robot/gesto_aplauso.json
+                   "$(partitura simple)" "$(partitura extendida)")
     local f n remoto
     COPIADOS=0
     for f in "${locales[@]}"; do [ -f "$f" ] || { echo "falta $f (PARTITURAS=...)" >&2; exit 1; }; done
     remoto=$(pc2 "cd ~/utec/bongo && md5sum tocar_bongo.py tocar_bongo_politica.py capturar_camara.py g1.py \
-                  tocar_version.sh Am_blancas_simple_119bpm.json Am_blancas_extendida_119bpm.json 2>/dev/null" || true)
+                  tocar_version.sh gesto_aplauso.json Am_blancas_simple_119bpm.json Am_blancas_extendida_119bpm.json 2>/dev/null" || true)
     for f in "${locales[@]}"; do
         n=$(basename "$f")
         if ! printf '%s\n' "$remoto" | grep -q "^$(md5sum "$f" | cut -d' ' -f1)  $n$"; then
@@ -483,6 +485,6 @@ case $orden in
         done
         preparar "${prep[@]}"
         tocar "$v" "${resto[@]}" ;;
-    -h|--help) sed -n '2,35p' "$0" ;;
+    -h|--help) sed -n '2,38p' "$0" ;;
     *) sed -n '2,15p' "$0" >&2; exit 1 ;;
 esac
